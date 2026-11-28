@@ -112,20 +112,24 @@ def presenze(testo: str, ruoli: dict) -> list[tuple[str, int | None, int | None]
     Responsabile e Redattore. Chi è presente solo in parte si scrive con l'orario
     tra parentesi, per esempio "Mario Rossi (dalle 17:00)", "(fino alle 18:00)" o
     "(dalle 16:30 alle 18:00)": restituisce nome, inizio e fine in minuti (None se
-    coincidono con quelli della riunione)."""
-    chiave = "Partecipanti Ampalis Team"
+    coincidono con quelli della riunione). Gli spazi vengono ignorati perché
+    l'estrazione PDF può inserirli all'interno di intestazioni e nomi."""
+    testo = re.sub(r"\s+", "", testo)
+    chiave = "PartecipantiAmpalisTeam"
     inizio = testo.find(chiave)
     inizio = inizio + len(chiave) if inizio >= 0 else testo.find("Partecipanti") + len("Partecipanti")
     if inizio < len("Partecipanti"):
         return []
-    fine = min([i for i in (testo.find(k, inizio) for k in FINE_PARTECIPANTI) if i >= 0] or [len(testo)])
+    confini = (testo.find(re.sub(r"\s+", "", k), inizio) for k in FINE_PARTECIPANTI)
+    fine = min((i for i in confini if i >= 0), default=len(testo))
     lista = testo[inizio:fine]
     risultato = []
     for nome in ruoli["componenti"]:
-        i = lista.find(nome)
+        nome_compattato = re.sub(r"\s+", "", nome)
+        i = lista.find(nome_compattato)
         if i < 0:
             continue
-        dopo = lista[i + len(nome):].lstrip()
+        dopo = lista[i + len(nome_compattato):]
         da = a = None
         if dopo.startswith("("):
             parentesi = dopo[1:dopo.find(")")] if ")" in dopo else ""
