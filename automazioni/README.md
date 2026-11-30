@@ -63,12 +63,12 @@ Fino a quando `APP_CLIENT_ID`, `APP_PRIVATE_KEY` e `PROGETTO_NUMERO` non ci sono
 
 ### 3. Foglio delle ore di orologio
 
-Dallo Sprint 2 il foglio Google Sheets serve solo a formazione e altro: una riga per componente e per sprint, con le colonne `Sprint`, `Componente`, `Formazione` e `Altro` (le altre colonne restano per gli sprint precedenti e l'automazione le ignora). Per farlo leggere al consuntivo:
+Dallo Sprint 2 il foglio Google Sheets serve solo alle ore di orologio che un'automazione non può ricavare (verbali, formazione e altro): una riga per componente e per sprint, con le colonne `Sprint` (2, S2 o Sprint 2), `Componente`, `Verbali`, `Formazione` e `Altro` (le altre colonne restano per gli sprint precedenti e l'automazione le ignora). Per farlo leggere al consuntivo:
 1. nel foglio, *File → Condividi → Pubblica sul web*;
 2. scegliere la scheda delle ore (non *Intero documento*) e il formato *Valori separati da virgola (.csv)*, poi *Pubblica*;
 3. copiare l'indirizzo e salvarlo in *documentazione → Settings → Secrets and variables → Actions → Variables* come `FOGLIO_ORE_CSV`.
 
-La pubblicazione si aggiorna da sola quando cambia il foglio. Chi ha l'indirizzo può leggere la scheda, non modificarla. Le ore di riunione non si scrivono nel foglio: il consuntivo le prende dai verbali, contando solo i componenti nella lista dei partecipanti; chi è presente solo in parte si scrive nel verbale con l'orario tra parentesi, per esempio `Nome Cognome (dalle 17:00)`. Neanche le ore dei verbali vanno nel foglio: si scrivono nelle issue dei verbali (*Ore effettive*, *Ore di verifica*) come le altre, ma il consuntivo le conta nella colonna Verbali delle ore di orologio, non tra le produttive.
+La pubblicazione si aggiorna da sola quando cambia il foglio. Chi ha l'indirizzo può leggere la scheda, non modificarla. Le ore di riunione non si scrivono nel foglio: il consuntivo le prende dai verbali, contando solo i componenti nella lista dei partecipanti; chi è presente solo in parte si scrive nel verbale con l'orario tra parentesi, per esempio `Nome Cognome (dalle 17:00)`. Le ore dei verbali (scrittura, verifica, approvazione e firma) invece si scrivono nel foglio, colonna `Verbali`: non sono produttive e le issue dei verbali non hanno ore nella Project Board. L'indirizzo da salvare è quello del CSV (`.../pub?...&output=csv`), non quello della pagina web (`pubhtml`).
 
 Il consuntivo del lunedì alle 7:00 non comprende l'aggiornamento del Piano di Progetto, la cui issue si chiude dopo la riunione: dopo l'unione l'Amministratore lo riesegue a mano (*Run workflow*, con il numero dello sprint concluso).
 
