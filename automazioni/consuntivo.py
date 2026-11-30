@@ -9,18 +9,27 @@ da persona e sprint (automazioni/ruoli.toml), e le ore di riunione dai verbali d
 repository. Scrive in consuntivo/:
 - consuntivo.csv: una riga per sprint, componente e ruolo;
 - consuntivo-sprint-N.tex: tabella per il consuntivo del Piano di Progetto.
-Formazione e altro vengono dal foglio Google Sheets, pubblicato come CSV
-(variabile FOGLIO_ORE_CSV); le ore di riunione dai verbali, contando solo chi è
-nella lista dei partecipanti del gruppo.
+Le ore di orologio sono riunioni, verbali, formazione e altro: le ore di riunione
+vengono dai verbali, contando solo chi è nella lista dei partecipanti del gruppo;
+verbali, formazione e altro dal foglio Google Sheets, pubblicato come CSV (variabile
+FOGLIO_ORE_CSV), l'unico posto in cui si scrivono le ore che un'automazione non può
+ricavare.
 
-Ore effettive: dell'assegnatario della issue (una issue con ore ha un solo
-assegnatario). Ore di verifica: dei componenti scelti nel campo Verificatori,
+Ore effettive: dell'assegnatario della issue. Di norma una issue con ore ha un solo
+assegnatario e un lavoro di più componenti si divide in sotto-issue; se per eccezione
+gli assegnatari sono più di uno, le Ore effettive scritte contano per ciascuno di loro,
+ognuno con il proprio ruolo, e il riepilogo lo segnala senza errore. Ore di verifica: dei componenti scelti nel campo Verificatori,
 se compilato (verifica divisa in parti uguali); altrimenti dei componenti che hanno
 approvato la pull request che ha chiuso la issue, divise in parti uguali se sono
 più di uno. Le ore di verifica contano sempre come lavoro da Verificatore, chiunque
 le svolga; le ore effettive con il ruolo del campo Ruolo (se diverso), compilato quando un
 componente svolge una issue in un ruolo diverso dal suo, altrimenti con il ruolo
-della matrice. L'aggiornamento del Piano di Progetto conta come lavoro da Responsabile.
+della matrice. L'aggiornamento del Piano di Progetto conta come lavoro da Responsabile,
+nello sprint della sua milestone, cioè quello che si chiude (transizione tra sprint).
+Scrittura, verifica, approvazione e firma dei verbali non sono ore produttive
+(indicazione del docente del 2026-11-30): si scrivono nel foglio, colonna Verbali, e le
+issue dei verbali (titoli che cominciano con "Scrivere verbale" o "Far approvare e
+firmare verbale") non hanno ore nella Project Board: il consuntivo le ignora.
 Le issue madri (con sotto-issue) e le issue chiuse come non pianificate non hanno
 ore: non si segnalano come incomplete, ma le ore scritte si contano.
 
@@ -35,6 +44,7 @@ lo sprint (predefinito: quello di ieri, cioè lo sprint appena concluso il luned
 from __future__ import annotations
 
 import csv
+import json
 import datetime as dt
 import importlib.util
 import os
@@ -48,6 +58,8 @@ import comune as c
 TITOLO_AVVISO = "Riempire dati riguardanti ore produttive mancanti, necessarie per il consuntivo"
 TITOLO_AVVISO_FOGLIO = "Correggere il foglio delle ore di orologio, necessario per il consuntivo"
 TITOLO_PIANO = "Aggiornare il Piano di Progetto"
+NOTE: list[str] = []                  # segnalazioni senza errore, nel riepilogo
+TITOLI_VERBALI = ("Scrivere verbale", "Far approvare e firmare verbale")   # ore nel foglio, non qui
 CAMPO_RUOLO = "Ruolo (se diverso)"  # campo a scelta della Project Board
 USCITA = c.RADICE / "consuntivo"
 RE_ORA = re.compile(r"\bOra (\d{1,2})[:.](\d{2}) ?[–-] ?(\d{1,2})[:.](\d{2})")
@@ -63,6 +75,70 @@ QUERY = """query($org:String!,$n:Int!,$dopo:String){organization(login:$org){pro
    subIssues(first:1){totalCount}
    timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{closer{
     ... on PullRequest{number reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}}"""
+
+
+def nomi_opzioni(valore) -> list[str]:
+    """Nomi delle opzioni scelte in un campo a scelta (singola o multipla), come li
+    restituisce l'API REST dei progetti."""
+    if not valore:
+        return []
+    if isinstance(valore, str):
+        return [valore]
+    opzioni = valore.get("options") if isinstance(valore, dict) and "options" in valore else [valore]
+    nomi = []
+    for o in opzioni or []:
+        n = o.get("name") if isinstance(o, dict) else o
+        n = n.get("raw") if isinstance(n, dict) else n
+        if n:
+            nomi.append(n)
+    return nomi
+
+
+def campi_rest(org: str, n: int) -> dict[int, dict]:
+    """Valori dei campi delle ore per numero di issue, letti con l'API REST dei progetti.
+    Ore effettive, Ore di verifica, Verificatori e Ruolo (se diverso) sono campi delle
+    issue dell'organizzazione (issue fields) mostrati nella Project Board: l'API GraphQL
+    non li restituisce tra i valori degli elementi del progetto, l'API REST sì."""
+    campi = c.richiesta("GET", f"/orgs/{org}/projectsV2/{n}/fields?per_page=100", token="PROJECT_TOKEN") or []
+    cercati = {"Ore effettive", "Ore di verifica", "Verificatori", "Verificatore", CAMPO_RUOLO}
+    ids = [str(f["id"]) for f in campi if f.get("name") in cercati]
+    if not ids:
+        return {}
+    url = f"{c.API}/orgs/{org}/projectsV2/{n}/items?per_page=100&fields={','.join(ids)}"
+    valori: dict[int, dict] = {}
+    while url:
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {c._token('PROJECT_TOKEN')}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "ampalis-automazioni",
+        })
+        with urllib.request.urlopen(req, timeout=30) as r:
+            elementi_rest = json.loads(r.read().decode() or "[]")
+            link = r.headers.get("Link") or ""
+        for e in elementi_rest:
+            numero = (e.get("content") or {}).get("number")
+            if e.get("content_type") == "Issue" and numero is not None:
+                valori[numero] = {f.get("name"): f.get("value") for f in e.get("fields") or []}
+        prossima = re.search(r'<([^>]+)>;\s*rel="next"', link)
+        url = prossima.group(1) if prossima else None
+    return valori
+
+
+def unisci_campi(voce: dict, valori: dict | None) -> None:
+    """Completa una voce con i valori letti dall'API REST, quando ci sono."""
+    if not valori:
+        return
+    if valori.get("Ore effettive") is not None:
+        voce["effettive"] = valori["Ore effettive"]
+    if valori.get("Ore di verifica") is not None:
+        voce["verifica"] = valori["Ore di verifica"]
+    scelti = nomi_opzioni(valori.get("Verificatori")) or nomi_opzioni(valori.get("Verificatore"))
+    if scelti:
+        voce["verificatori_campo"] = scelti
+    ruolo = nomi_opzioni(valori.get(CAMPO_RUOLO))
+    if ruolo:
+        voce["ruolo"] = ruolo[0]
 
 
 def elementi() -> list[dict]:
@@ -98,8 +174,12 @@ def elementi() -> list[dict]:
                 "verifica": campi.get("Ore di verifica"),
             })
         if not dati["pageInfo"]["hasNextPage"]:
-            return tutti
+            break
         dopo = dati["pageInfo"]["endCursor"]
+    valori = campi_rest(org, n)
+    for voce in tutti:
+        unisci_campi(voce, valori.get(voce["numero"]))
+    return tutti
 
 
 def minuti(h: str, m: str) -> int:
@@ -174,15 +254,17 @@ def ore_riunioni(ruoli: dict, sprint: dict) -> tuple[dict[str, float], list[str]
     return ore, righe
 
 
-def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float]], list[str]]:
-    """Formazione e altro per componente dal foglio Google Sheets, pubblicato come
+def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float, float]], list[str]]:
+    """Verbali, formazione e altro per componente dal foglio Google Sheets, pubblicato come
     CSV (File, Condividi, Pubblica sul web, scheda delle ore, formato CSV).
     L'indirizzo è nella variabile del repository FOGLIO_ORE_CSV. Il foglio ha una
-    riga per componente e per sprint, con le colonne Sprint, Componente,
-    Formazione e Altro; le altre colonne si ignorano."""
+    riga per componente e per sprint, con le colonne Sprint (2, S2 o Sprint 2),
+    Componente, Verbali, Formazione e Altro; le altre colonne si ignorano. Se manca la
+    colonna Verbali, formazione e altro si leggono lo stesso e il problema si segnala. L'indirizzo è quello
+    del formato CSV (.../pub?...&output=csv), non quello della pagina web (pubhtml)."""
     url = os.environ.get("FOGLIO_ORE_CSV", "")
     if not url:
-        return {}, ["manca la variabile del repository FOGLIO_ORE_CSV con l'indirizzo del foglio pubblicato: formazione e altro non sono stati letti"]
+        return {}, ["manca la variabile del repository FOGLIO_ORE_CSV con l'indirizzo del foglio pubblicato: verbali, formazione e altro non sono stati letti"]
     try:
         with urllib.request.urlopen(url, timeout=30) as r:
             testo = r.read().decode("utf-8-sig")
@@ -192,26 +274,36 @@ def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float]
     intestazione = next((i for i, r in enumerate(righe)
                          if {"Sprint", "Componente", "Formazione", "Altro"} <= {x.strip() for x in r}), None)
     if intestazione is None:
+        if "<html" in testo[:2000].lower():
+            return {}, ["FOGLIO_ORE_CSV punta alla pagina web del foglio (pubhtml), non al file CSV: in Pubblica sul web "
+                        "va scelto il formato Valori separati da virgola (.csv) e salvato quell'indirizzo"]
         return {}, ["nel foglio pubblicato manca la riga d'intestazione con le colonne Sprint, Componente, Formazione e Altro"]
     col = {x.strip(): i for i, x in enumerate(righe[intestazione])}
+    problemi = []
+    if "Verbali" not in col:
+        problemi.append("nel foglio manca la colonna Verbali (ore di orologio per scrittura, verifica, "
+                        "approvazione e firma dei verbali), accanto a Formazione e Altro")
 
     def numero(x: str) -> float:
         x = x.strip().replace(".", "").replace(",", ".") if "," in x else x.strip()
         return float(x) if x else 0.0
 
-    ore, problemi = defaultdict(lambda: [0.0, 0.0]), []
+    ore = defaultdict(lambda: [0.0, 0.0, 0.0])        # verbali, formazione, altro
     for r in righe[intestazione + 1:]:
-        if len(r) <= max(col.values()) or r[col["Sprint"]].strip() != str(sprint["numero"]):
+        # la colonna Sprint può valere "2", "S2" o "Sprint 2": conta solo il numero
+        if len(r) <= max(col.values()) or re.sub(r"\D", "", r[col["Sprint"]]) != str(sprint["numero"]):
             continue
         nome = r[col["Componente"]].strip()
         if nome not in ruoli["componenti"]:
             problemi.append(f"riga dello Sprint {sprint['numero']} con il componente \"{nome}\", che non corrisponde a nessun nome di automazioni/ruoli.toml: va scelto dal menu a tendina")
             continue
         try:
-            ore[nome][0] += numero(r[col["Formazione"]])
-            ore[nome][1] += numero(r[col["Altro"]])
+            if "Verbali" in col and len(r) > col["Verbali"]:
+                ore[nome][0] += numero(r[col["Verbali"]])
+            ore[nome][1] += numero(r[col["Formazione"]])
+            ore[nome][2] += numero(r[col["Altro"]])
         except ValueError:
-            problemi.append(f"riga dello Sprint {sprint['numero']} di {nome}: Formazione o Altro non è un numero")
+            problemi.append(f"riga dello Sprint {sprint['numero']} di {nome}: Verbali, Formazione o Altro non è un numero")
     return {n: tuple(v) for n, v in ore.items()}, problemi
 
 
@@ -220,33 +312,49 @@ VERIFICA = "Ve"                       # le ore di verifica sono sempre da Verifi
 
 
 def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str]]:
-    """Ore per (componente, ruolo) e problemi trovati."""
+    """Ore produttive per (componente, ruolo) e problemi trovati. Le issue dei verbali si
+    saltano: le loro ore sono nel foglio."""
     numero = sprint["numero"]
     tot = defaultdict(lambda: {"produttive": 0.0})
     problemi = []
     for v in voci:
         if v["milestone"] != f"Sprint {numero}":
             continue
+        if v["titolo"].startswith(TITOLI_VERBALI):
+            continue                                # ore dei verbali: nel foglio, non sono produttive
+
+        def aggiungi(chi: str, ruolo: str, ore: float) -> None:
+            tot[(chi, ruolo)]["produttive"] += ore
         ruolo_forzato = "Re" if v["titolo"].startswith(TITOLO_PIANO) else None
-        if len(v["assegnatari"]) != 1:
+        if not v["assegnatari"]:
             if v["stato"] == "CLOSED" and not v["senza_ore"]:
-                problemi.append(f"#{v['numero']}: {len(v['assegnatari'])} assegnatari; una issue con ore ne ha uno solo")
+                problemi.append(f"#{v['numero']}: nessun assegnatario")
             continue
-        nome = c.nome_di(ruoli, v["assegnatari"][0])
-        if not nome:
-            problemi.append(f"#{v['numero']}: {v['assegnatari'][0]} non è in automazioni/ruoli.toml")
+        nomi = []
+        for utente in v["assegnatari"]:
+            nome = c.nome_di(ruoli, utente)
+            if nome:
+                nomi.append(nome)
+            else:
+                problemi.append(f"#{v['numero']}: {utente} non è in automazioni/ruoli.toml")
+        if not nomi:
             continue
         ruolo_scelto = SIGLE.get(v.get("ruolo") or "")
         if v.get("ruolo") and not ruolo_scelto:
             problemi.append(f"#{v['numero']}: il campo {CAMPO_RUOLO} vale {v['ruolo']}, che non è un ruolo")
-        ruolo = ruolo_forzato or ruolo_scelto or sprint["ruoli"][nome]
         if v["stato"] != "CLOSED":
             continue
         if v["effettive"] is None:
             if not v["senza_ore"]:
-                problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore effettive (@{v['assegnatari'][0]})")
+                chi = " ".join(f"@{u}" for u in v["assegnatari"])
+                problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore effettive ({chi})")
         else:
-            tot[(nome, ruolo)]["produttive"] += v["effettive"]
+            if len(nomi) > 1:           # eccezione: le ore scritte contano per ciascun assegnatario
+                NOTE.append(f"#{v['numero']}: {len(nomi)} assegnatari ({', '.join(nomi)}), "
+                            f"Ore effettive {v['effettive']}, contate per ciascuno")
+            for nome in nomi:
+                ruolo = ruolo_forzato or ruolo_scelto or sprint["ruoli"][nome]
+                aggiungi(nome, ruolo, v["effettive"])
         if v["verificatori_campo"]:              # verifica divisa in parti uguali tra i verificatori selezionati
             validi = []
             for verificatore in v["verificatori_campo"]:
@@ -259,7 +367,7 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                     problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore di verifica ({', '.join(validi)})")
             else:
                 for verificatore in validi:
-                    tot[(verificatore, VERIFICA)]["produttive"] += v["verifica"] / len(validi)
+                    aggiungi(verificatore, VERIFICA, v["verifica"] / len(validi))
         elif v["verificatori"]:
             if v["verifica"] is None:
                 if not v["senza_ore"]:
@@ -269,7 +377,7 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                 for u in v["verificatori"]:
                     vn = c.nome_di(ruoli, u)
                     if vn:
-                        tot[(vn, VERIFICA)]["produttive"] += v["verifica"] / len(v["verificatori"])
+                        aggiungi(vn, VERIFICA, v["verifica"] / len(v["verificatori"]))
     return tot, problemi
 
 
@@ -284,14 +392,14 @@ def scrivi(ruoli: dict, sprint: dict, tot: dict, riunioni: dict, foglio: dict) -
             t = tot.get((n, ruolo), {"produttive": 0})
             costo = t["produttive"] * ruoli["costi"][ruolo]
             riun = riunioni.get(n, 0) if i == 0 else 0
-            form, altro = foglio.get(n, (0, 0)) if i == 0 else (0, 0)
+            verb, form, altro = foglio.get(n, (0, 0, 0)) if i == 0 else (0, 0, 0)
             righe.append([sprint["numero"], n, c.RUOLI_ESTESI[ruolo], round(previste.get(ruolo, 0), 2),
-                          round(t["produttive"], 2), round(costo, 2), round(riun, 2), round(form, 2),
-                          round(altro, 2), round(t["produttive"] + riun + form + altro, 2)])
+                          round(t["produttive"], 2), round(costo, 2), round(riun, 2), round(verb, 2),
+                          round(form, 2), round(altro, 2), round(t["produttive"] + riun + verb + form + altro, 2)])
     with open(USCITA / "consuntivo.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["sprint", "componente", "ruolo", "ore_previste", "ore_produttive", "costo_euro",
-                    "riunioni", "formazione", "altro", "ore_di_orologio"])
+                    "riunioni", "verbali", "formazione", "altro", "ore_di_orologio"])
         w.writerows(righe)
 
     def num(x: float) -> str:
@@ -300,17 +408,20 @@ def scrivi(ruoli: dict, sprint: dict, tot: dict, riunioni: dict, foglio: dict) -
     def euro(x: float) -> str:
         return f"{x:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".")
     tex = [r"% Generato da automazioni/consuntivo.py: non modificare a mano",
-           r"\begin{tabular}{L{3cm} L{2.3cm} r r r r r r r}", r"\toprule",
+           r"\begin{tabular}{L{2.8cm} L{2.1cm} r r r r r r r r}", r"\toprule",
+           r" & & \multicolumn{3}{c}{\intestazione{Ore produttive e costo}} & "
+           r"\multicolumn{5}{c}{\intestazione{Ore di orologio}} \\",
+           r"\cmidrule(lr){3-5} \cmidrule(lr){6-10}",
            r"\intestazione{Componente} & \intestazione{Ruolo} & \intestazione{Previste} & "
-           r"\intestazione{Prod.} & \intestazione{Costo} & \intestazione{Riun.} & "
-           r"\intestazione{Form.} & \intestazione{Altro} & \intestazione{Orologio} \\", r"\midrule"]
-    for _, n, ruolo, prev, ore, costo, riun, form, altro, orol in righe:
+           r"\intestazione{Effettive} & \intestazione{Costo} & \intestazione{Riun.} & \intestazione{Verb.} & "
+           r"\intestazione{Form.} & \intestazione{Altro} & \intestazione{Totale} \\", r"\midrule"]
+    for _, n, ruolo, prev, ore, costo, riun, verb, form, altro, orol in righe:
         tex.append(rf"{n} & {ruolo} & {num(prev)} & {num(ore)} & \euro{{{euro(costo)}}} & "
-                   rf"{num(riun)} & {num(form)} & {num(altro)} & {num(orol)} \\")
-    somma = [sum(r[k] for r in righe) for k in range(3, 10)]
+                   rf"{num(riun)} & {num(verb)} & {num(form)} & {num(altro)} & {num(orol)} \\")
+    somma = [sum(r[k] for r in righe) for k in range(3, 11)]
     tex += [r"\midrule",
             rf"Totale & & {num(somma[0])} & {num(somma[1])} & \euro{{{euro(somma[2])}}} & {num(somma[3])} & "
-            rf"{num(somma[4])} & {num(somma[5])} & {num(somma[6])} \\",
+            rf"{num(somma[4])} & {num(somma[5])} & {num(somma[6])} & {num(somma[7])} \\",
             r"\bottomrule", r"\end{tabular}"]
     (USCITA / f"consuntivo-sprint-{sprint['numero']}.tex").write_text("\n".join(tex) + "\n", encoding="utf-8")
     return righe
@@ -356,20 +467,30 @@ def principale() -> int:
     riunioni, verbali = ore_riunioni(ruoli, sprint)
     foglio, problemi_foglio = ore_foglio(ruoli, sprint)
     righe = scrivi(ruoli, sprint, tot, riunioni, foglio)
-    tabella = ["| Componente | Ruolo | Previste | Produttive | Costo (€) | Riunioni | Formazione | Altro | Orologio |",
-               "|---|---|---|---|---|---|---|---|---|"]
-    tabella += [f"| {r[1]} | {r[2]} | {r[3]} | {r[4]} | {r[5]:.2f} | {r[6]} | {r[7]} | {r[8]} | {r[9]} |" for r in righe]
+    tabella = ["#### Ore produttive e costo\n", "| Componente | Ruolo | Previste | Effettive | Costo (€) |",
+               "|---|---|---|---|---|"]
+    tabella += [f"| {r[1]} | {r[2]} | {r[3]} | {r[4]} | {r[5]:.2f} |" for r in righe]
+    orologio = {}
+    for r in righe:                          # una riga per componente: le voci stanno nella sua prima riga
+        o = orologio.setdefault(r[1], [0.0] * 6)
+        for k, x in enumerate((r[4], r[6], r[7], r[8], r[9], r[10])):
+            o[k] += x
+    tabella += ["", "#### Ore di orologio\n",
+                "| Componente | Produttive | Riunioni | Verbali | Formazione | Altro | Totale |",
+                "|---|---|---|---|---|---|---|"]
+    tabella += [f"| {n} | " + " | ".join(f"{x:g}" for x in o) + " |" for n, o in orologio.items()]
     c.riepilogo(f"### Consuntivo dello Sprint {sprint['numero']} ({sprint['inizio']} - {sprint['fine']})\n\n"
                 + "\n".join(tabella)
                 + "\n\n#### Riunioni e incontri, dai verbali\n\n| Verbale | Durata | Presenti |\n|---|---|---|\n"
-                + "\n".join(verbali))
+                + "\n".join(verbali)
+                + ("\n\n#### Note\n\n" + "\n".join(f"- {n}" for n in NOTE) if NOTE else ""))
     if not os.environ.get("PROVA"):
         avviso(TITOLO_AVVISO,
                f"Consuntivo dello Sprint {sprint['numero']}: nella Project Board mancano dei campi delle ore "
                "produttive. Ognuno compila i campi delle issue in cui è menzionato.", problemi, ruoli, sprint)
         avviso(TITOLO_AVVISO_FOGLIO,
                f"Consuntivo dello Sprint {sprint['numero']}: il foglio delle ore di orologio ha dei problemi, "
-               "quindi formazione e altro delle righe indicate non sono entrati nel consuntivo.",
+               "quindi verbali, formazione e altro delle righe indicate non sono entrati nel consuntivo.",
                problemi_foglio, ruoli, sprint)
     return c.esci(problemi + problemi_foglio, "Dati mancanti")
 
