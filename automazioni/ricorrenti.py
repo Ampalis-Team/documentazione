@@ -7,9 +7,11 @@ Ogni domenica (alle 20:00) crea, per il lunedì dopo,
 - nell'ultima settimana di ogni sprint, cioè quando lo sprint successivo comincia entro
   sette giorni dal lunedì, la issue dell'aggiornamento del Piano di Progetto, assegnata
   al Responsabile uscente, con la versione successiva a quella del PDF pubblicato e la
-  scadenza al primo giorno del nuovo sprint. Va nella milestone del nuovo sprint; se la
-  milestone non esiste ancora, la issue nasce senza e le domeniche seguenti l'automazione
-  la aggiunge appena la milestone c'è.
+  scadenza al primo giorno del nuovo sprint. Va nella milestone dello sprint che si
+  chiude, perché l'aggiornamento e la sua verifica, fatti nella riunione che apre il
+  nuovo sprint, contano in quello che si chiude (Norme di Progetto, transizione tra
+  sprint); se la milestone non esiste, la issue nasce senza e le domeniche seguenti
+  l'automazione la aggiunge appena la milestone c'è.
 Ogni lunedì (alle 18:00, dopo la riunione) crea la issue del verbale interno della
 riunione del giorno, senza assegnatario: il redattore si sceglie in riunione e se la
 assegna.
@@ -77,20 +79,22 @@ def versione_piano() -> str | None:
 
 
 def piano_di_progetto(ruoli: dict, sprint: dict, lunedi: dt.date, issue: list[dict], titoli: set[str]) -> list[str]:
-    """Issue dell'aggiornamento del Piano di Progetto nell'ultima settimana dello sprint."""
+    """Issue dell'aggiornamento del Piano di Progetto nell'ultima settimana dello sprint,
+    nella milestone dello sprint che si chiude."""
     successivo = c.sprint_numero(ruoli, sprint["numero"] + 1)
     if not successivo:
         return []
     inizio = dt.date.fromisoformat(str(successivo["inizio"]))
     righe = []
-    m_nuova = milestone(f"Sprint {successivo['numero']}")
-    # issue già aperta senza milestone: riceve la milestone dello sprint che comincia alla sua scadenza
+    m_chiusura = milestone(f"Sprint {sprint['numero']}")
+    # issue già aperta senza milestone: riceve la milestone dello sprint che si chiude
+    # alla sua scadenza, cioè quello del giorno prima
     for i in issue:
         if (i["state"] != "open" or i.get("milestone")
                 or not i["title"].startswith("Aggiornare il Piano di Progetto alla versione ")):
             continue
         scadenza = c.scadenza(i.get("body") or "")
-        destinazione = c.sprint_del_giorno(ruoli, scadenza) if scadenza else None
+        destinazione = c.sprint_del_giorno(ruoli, scadenza - dt.timedelta(days=1)) if scadenza else None
         m_dest = milestone(f"Sprint {destinazione['numero']}") if destinazione else None
         if not m_dest:
             continue
@@ -108,9 +112,9 @@ def piano_di_progetto(ruoli: dict, sprint: dict, lunedi: dt.date, issue: list[di
     titolo = f"Aggiornare il Piano di Progetto alla versione {versione}"
     corpo = (f"Origine: cambio di sprint del {inizio}, retrospettiva dello Sprint {sprint['numero']}\n"
              f"Scadenza: {inizio}")
-    righe.append(crea(titolo, corpo, ["documentation"], m_nuova, [uscente], titoli))
-    if not m_nuova:
-        righe.append(f"  (la milestone Sprint {successivo['numero']} non esiste ancora: la issue la riceve appena c'è)")
+    righe.append(crea(titolo, corpo, ["documentation"], m_chiusura, [uscente], titoli))
+    if not m_chiusura:
+        righe.append(f"  (la milestone Sprint {sprint['numero']} non esiste: la issue la riceve appena c'è)")
     return righe
 
 
