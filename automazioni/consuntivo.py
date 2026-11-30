@@ -257,8 +257,9 @@ def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float]
     """Formazione e altro per componente dal foglio Google Sheets, pubblicato come
     CSV (File, Condividi, Pubblica sul web, scheda delle ore, formato CSV).
     L'indirizzo è nella variabile del repository FOGLIO_ORE_CSV. Il foglio ha una
-    riga per componente e per sprint, con le colonne Sprint, Componente,
-    Formazione e Altro; le altre colonne si ignorano."""
+    riga per componente e per sprint, con le colonne Sprint (2, S2 o Sprint 2),
+    Componente, Formazione e Altro; le altre colonne si ignorano. L'indirizzo è quello
+    del formato CSV (.../pub?...&output=csv), non quello della pagina web (pubhtml)."""
     url = os.environ.get("FOGLIO_ORE_CSV", "")
     if not url:
         return {}, ["manca la variabile del repository FOGLIO_ORE_CSV con l'indirizzo del foglio pubblicato: formazione e altro non sono stati letti"]
@@ -271,6 +272,9 @@ def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float]
     intestazione = next((i for i, r in enumerate(righe)
                          if {"Sprint", "Componente", "Formazione", "Altro"} <= {x.strip() for x in r}), None)
     if intestazione is None:
+        if "<html" in testo[:2000].lower():
+            return {}, ["FOGLIO_ORE_CSV punta alla pagina web del foglio (pubhtml), non al file CSV: in Pubblica sul web "
+                        "va scelto il formato Valori separati da virgola (.csv) e salvato quell'indirizzo"]
         return {}, ["nel foglio pubblicato manca la riga d'intestazione con le colonne Sprint, Componente, Formazione e Altro"]
     col = {x.strip(): i for i, x in enumerate(righe[intestazione])}
 
@@ -280,7 +284,8 @@ def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float]
 
     ore, problemi = defaultdict(lambda: [0.0, 0.0]), []
     for r in righe[intestazione + 1:]:
-        if len(r) <= max(col.values()) or r[col["Sprint"]].strip() != str(sprint["numero"]):
+        # la colonna Sprint può valere "2", "S2" o "Sprint 2": conta solo il numero
+        if len(r) <= max(col.values()) or re.sub(r"\D", "", r[col["Sprint"]]) != str(sprint["numero"]):
             continue
         nome = r[col["Componente"]].strip()
         if nome not in ruoli["componenti"]:
