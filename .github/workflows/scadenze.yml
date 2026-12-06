@@ -1,6 +1,12 @@
-# "Scadenze": ogni giorno alle 7:00 (ora di Roma, 6:00 UTC d'inverno)
+# "Scadenze": ogni giorno alle 7:00 (ora di Roma, ora legale compresa)
 # commenta le issue che scadono il giorno dopo, menzionando gli assegnatari.
 # Si può avviare anche a mano.
+# GitHub può far partire in ritardo le esecuzioni programmate, anche di ore,
+# soprattutto allo scoccare dell'ora, oppure saltarle. Per questo il workflow
+# parte tre minuti dopo l'orario e di nuovo nel pomeriggio, e scadenze.py manda
+# il giorno della scadenza il promemoria che il giorno prima non è partito. Il
+# promemoria si manda una volta sola per scadenza; le esecuzioni non si
+# sovrappongono (concurrency).
 # Gli errori delle esecuzioni programmate arrivano a chi ha modificato per
 # ultimo l'orario qui sotto: lo modifica l'Amministratore di ogni sprint.
 # Issue e commenti li scrive la GitHub App del gruppo (Ampalis Team
@@ -10,11 +16,18 @@ name: Scadenze
 
 on:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "3 7 * * *"
+      timezone: "Europe/Rome"
+    - cron: "33 15 * * *"
+      timezone: "Europe/Rome"
   workflow_dispatch:
 
 permissions:
   issues: write
+
+concurrency:
+  group: scadenze
+  cancel-in-progress: false
 
 jobs:
   scadenze:

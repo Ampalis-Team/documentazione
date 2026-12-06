@@ -38,8 +38,13 @@ stesso, il riepilogo elenca le issue incomplete e l'esecuzione termina con un
 errore; la issue di avviso "Riempire dati riguardanti ore produttive mancanti,
 necessarie per il consuntivo (AAAA-MM-GG)", con la data di apertura, si apre o si
 aggiorna, e si chiude da sola alla prima esecuzione completa.
+Il consuntivo non parte da solo: si avvia a mano a sprint concluso, quando tutte le issue
+dello sprint sono chiuse tranne l'aggiornamento del Piano di Progetto, che si chiude dopo.
+Se nella milestone dello sprint restano altre issue aperte, non calcola nulla, le elenca
+e termina con un errore (con PROVA=1 le elenca e calcola lo stesso).
 Variabili: PROJECT_TOKEN (dalla GitHub App), GITHUB_TOKEN, PROGETTO_NUMERO; SPRINT per scegliere
-lo sprint (predefinito: quello di ieri, cioè lo sprint appena concluso il lunedì).
+lo sprint (predefinito: l'ultimo sprint finito, compreso quello che finisce oggi; il primo
+giorno di uno sprint è quindi lo sprint appena concluso).
 """
 from __future__ import annotations
 
@@ -441,12 +446,29 @@ def avviso(titolo: str, introduzione: str, problemi: list[str], ruoli: dict, spr
             c.richiesta("PATCH", f"/repos/{c.REPO}/issues/{aperte[0]['number']}", {"body": corpo})
         else:
             c.richiesta("POST", f"/repos/{c.REPO}/issues", {"title": f"{titolo} ({c.oggi()})", "body": corpo,
-                                                          "labels": ["infrastructure"]})
+                                                          "labels": ["infrastructure", "automatic"]})
     else:
         for i in aperte:
             c.richiesta("POST", f"/repos/{c.REPO}/issues/{i['number']}/comments",
                         {"body": "Dati completi: consuntivo calcolato."})
             c.richiesta("PATCH", f"/repos/{c.REPO}/issues/{i['number']}", {"state": "closed"})
+
+
+def sprint_concluso(ruoli: dict, oggi: dt.date) -> dict | None:
+    """Ultimo sprint finito, compreso quello che finisce oggi."""
+    finiti = [s for s in ruoli["sprint"] if c.data(s["fine"]) <= oggi]
+    return max(finiti, key=lambda s: c.data(s["fine"]), default=None)
+
+
+def issue_aperte(sprint: dict) -> list[dict]:
+    """Issue ancora aperte nella milestone dello sprint, tranne l'aggiornamento del Piano di
+    Progetto, che si chiude dopo il consuntivo."""
+    numero = next((m["number"] for m in c.pagine(f"/repos/{c.REPO}/milestones?state=all")
+                   if m["title"] == f"Sprint {sprint['numero']}"), None)
+    if numero is None:
+        return []
+    return [i for i in c.pagine(f"/repos/{c.REPO}/issues?state=open&milestone={numero}")
+            if "pull_request" not in i and not i["title"].startswith(TITOLO_PIANO)]
 
 
 def principale() -> int:
@@ -459,10 +481,21 @@ def principale() -> int:
     if os.environ.get("SPRINT"):
         sprint = c.sprint_numero(ruoli, int(os.environ["SPRINT"]))
     else:
-        sprint = c.sprint_del_giorno(ruoli, c.oggi() - dt.timedelta(days=1))
+        sprint = sprint_concluso(ruoli, c.oggi())
     if not sprint:
         c.riepilogo("Nessuno sprint da consuntivare.")
         return 0
+    aperte = issue_aperte(sprint)
+    if aperte:
+        testo = (f"### Consuntivo dello Sprint {sprint['numero']}: issue ancora aperte\n\n"
+                 "Il consuntivo si avvia quando tutte le issue dello sprint sono chiuse, tranne "
+                 "l'aggiornamento del Piano di Progetto. Sono ancora aperte:\n"
+                 + "\n".join(f"- #{i['number']} *{i['title']}*" for i in aperte))
+        if not os.environ.get("PROVA"):
+            c.riepilogo(testo + "\n\nConsuntivo non calcolato: va riavviato quando sono chiuse.")
+            c.errore(f"Sprint {sprint['numero']}: {len(aperte)} issue ancora aperte, consuntivo non calcolato")
+            return 1
+        c.riepilogo(testo + "\n\nPROVA: il consuntivo si calcola lo stesso.")
     tot, problemi = calcola(ruoli, sprint, elementi())
     riunioni, verbali = ore_riunioni(ruoli, sprint)
     foglio, problemi_foglio = ore_foglio(ruoli, sprint)

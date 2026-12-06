@@ -1,0 +1,39 @@
+# "Leggibilità e ortografia": indice di Gulpease e parole sospette dei PDF
+# modificati, nel riepilogo della pull request. Non è un controllo
+# obbligatorio: non blocca l'unione.
+name: Leggibilità e ortografia
+
+on:
+  pull_request:
+    paths:
+      - "documentazione-esterna/**.pdf"
+      - "documentazione-interna/**.pdf"
+
+permissions:
+  contents: read
+
+jobs:
+  leggibilita:
+    name: Leggibilità e ortografia
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Scarica il repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepara Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa pypdf e il dizionario italiano
+        run: |
+          python -m pip install pypdf==5.9.0
+          sudo apt-get update -q
+          sudo apt-get install -y -q hunspell hunspell-it
+
+      - name: Calcola Gulpease e cerca le parole sospette
+        working-directory: automazioni
+        run: python leggibilita.py --base "origin/${{ github.base_ref }}"

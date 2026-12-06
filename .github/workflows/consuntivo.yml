@@ -1,5 +1,9 @@
-# "Consuntivo delle ore": ogni lunedì alle 7:00 (ora di Roma, 6:00 UTC
-# d'inverno) e a richiesta. Legge la Project Board (ore produttive), i verbali
+# "Consuntivo delle ore": non parte da solo. Si avvia a mano (Actions >
+# Consuntivo delle ore > Run workflow) a sprint concluso, di norma il lunedì di
+# inizio del nuovo sprint, quando il foglio delle ore è compilato, i campi delle
+# ore delle issue sono compilati e tutte le issue dello sprint sono chiuse, tranne
+# l'aggiornamento del Piano di Progetto: se ne restano altre aperte, consuntivo.py
+# le elenca e termina con un errore. Legge la Project Board (ore produttive), i verbali
 # (riunioni, solo per chi è tra i partecipanti) e il foglio delle ore pubblicato
 # come CSV (formazione e altro, variabile FOGLIO_ORE_CSV) e produce il
 # consuntivo dello sprint appena concluso (o di quello scelto), scaricabile
@@ -9,20 +13,16 @@
 # Il token per la Project Board lo dà la GitHub App dell'organizzazione
 # (variabile APP_CLIENT_ID, secret APP_PRIVATE_KEY); serve anche la variabile
 # PROGETTO_NUMERO.
-# Gli errori delle esecuzioni programmate arrivano a chi ha modificato per
-# ultimo l'orario qui sotto: lo modifica l'Amministratore di ogni sprint.
 # Issue e commenti li scrive la GitHub App del gruppo (Ampalis Team
 # Automazioni), così risultano suoi e avviano gli altri workflow; finché l'app
 # non è configurata si usa il token predefinito delle Actions.
 name: Consuntivo delle ore
 
 on:
-  schedule:
-    - cron: "0 6 * * 1"
   workflow_dispatch:
     inputs:
       sprint:
-        description: "Numero dello sprint (vuoto: quello appena concluso)"
+        description: "Numero dello sprint (vuoto: l'ultimo concluso)"
         required: false
 
 permissions:

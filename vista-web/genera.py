@@ -23,11 +23,13 @@ Uso, dalla radice del repository:
 - python3 vista-web/genera.py --controlla [--base origin/main]
     controlla i PDF senza generare (la CI lo fa su ogni pull request); con
     --base controlla anche che ogni PDF già presente nel riferimento indicato,
-    se modificato, abbia una versione più alta.
+    se modificato, abbia una versione più alta, e che i PDF modificati non
+    abbiano testo rosso né segnaposti (senza --base li controlla tutti).
 
 Opzioni: --uscita CARTELLA
 
-Requisiti: Python 3.11 o successivo e la libreria pypdf.
+Requisiti: Python 3.11 o successivo, le librerie pypdf e, per il controllo del
+testo rosso, pdfplumber.
 """
 from __future__ import annotations
 
@@ -76,6 +78,10 @@ RE_RIGA_REGISTRO = re.compile(r"(\d+\.\d+\.\d+) (\d{4}-\d{2}-\d{2})")
 RE_APPROVAZIONE = re.compile(r"(\d+)\.0\.0 (\d{4}-\d{2}-\d{2}) \D{0,80}?Approvazione per il rilascio")
 RE_DESTINATARI = re.compile(r"Destinatari (.+?)(?: Redazione |$)")
 REGISTRO = "Registro delle modifiche"
+RE_DATA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Segnaposti dei modelli che non devono restare in copertina e nel registro
+RE_SEGNAPOSTO = re.compile(r"\[(?:X\.Y\.Z|AAAA-MM-GG|AAAAMMGG|Nome Cognome|Stato|azienda|"
+                           r"Esterno / Interno|Una frase[^\]]*)\]")
 
 
 class Errore(Exception):
@@ -224,6 +230,16 @@ def analizza(relativo: str, consegne: list[dict]) -> tuple[dict | None, list[str
                 problemi.append(f"{relativo}: versione {versione} in copertina, ma {prima.group(1)} "
                                 "nella prima riga del registro")
             approvazioni = [(int(x), giorno) for x, giorno in RE_APPROVAZIONE.findall(testo, inizio)]
+        if tipo == "documento" and inizio >= 0 and prima:
+            m_data = RE_DATA_COPERTINA.search(pagine[0])
+            if m_data and m_data.group(1) != prima.group(2):
+                problemi.append(f"{relativo}: data {m_data.group(1)} in copertina, ma "
+                                f"{prima.group(2)} nella prima riga del registro")
+        if tipo == "verbale" and data:
+            m_data = RE_DATA_COPERTINA.search(pagine[0])
+            if m_data and m_data.group(1) != data:
+                problemi.append(f"{relativo}: data {data} nel nome del file, ma "
+                                f"{m_data.group(1)} in copertina")
         x = numeri(versione)[0]
         if x >= 1 and not any(a == x for a, _ in approvazioni):
             problemi.append(f"{relativo}: versione {versione}, ma nel registro manca la riga "
@@ -247,6 +263,12 @@ def analizza(relativo: str, consegne: list[dict]) -> tuple[dict | None, list[str
                 return None, problemi + [f"{relativo}: manca l'azienda tra i destinatari in copertina"]
             d["titolo"] = f"Verbale esterno con {nome}"
 
+    if tipo in ("diario", "report"):
+        m_data = RE_DATA_ISO.search(pagine[0]) if pagine else None
+        if not m_data or m_data.group(0) != data:
+            problemi.append(f"{relativo}: data {data} nel nome del file, ma "
+                            f"{m_data.group(0) if m_data else 'nessuna data'} in copertina")
+
     consegna = consegna_dopo(consegne, riferimento)
     if not consegna:
         return None, problemi + [f"{relativo}: nessuna consegna dal {riferimento} in poi "
@@ -269,6 +291,45 @@ def analizza_tutti(consegne: list[dict]) -> tuple[list[dict], list[str]]:
             problemi.append(f'consegna "{c["id"]}": più di una Lettera di Presentazione '
                             f'({", ".join(lettere)})')
     return documenti, problemi
+
+
+def rosso(colore) -> bool:
+    """Colore di riempimento rosso puro, come quello di \\daconf (RGB 1 0 0 o CMYK 0 1 1 0)."""
+    if not isinstance(colore, (tuple, list)):
+        return False
+    c = [float(v) for v in colore]
+    if len(c) == 3:
+        return c[0] > 0.9 and c[1] < 0.1 and c[2] < 0.1
+    if len(c) == 4:
+        return c[0] < 0.1 and c[1] > 0.9 and c[2] > 0.9 and c[3] < 0.1
+    return False
+
+
+def controlla_contenuto(relativo: str) -> list[str]:
+    """Testo rosso in tutto il PDF e segnaposti in copertina e nel registro."""
+    try:
+        import pdfplumber
+    except ImportError:
+        raise Errore("per il controllo del testo rosso serve pdfplumber "
+                     "(python3 -m pip install pdfplumber)")
+    problemi = []
+    with pdfplumber.open(RADICE / relativo) as pdf:
+        for numero, pagina in enumerate(pdf.pages, 1):
+            parole = [w["text"] for w in pagina.extract_words(extra_attrs=["non_stroking_color"])
+                      if rosso(w.get("non_stroking_color"))]
+            if parole:
+                estratto = " ".join(parole)[:60]
+                problemi.append(f"{relativo}: testo rosso a pagina {numero} ({estratto}...)")
+    pagine, _ = leggi_pdf(RADICE / relativo)
+    for numero, testo in enumerate(pagine[:3], 1):
+        for m in RE_SEGNAPOSTO.finditer(testo):
+            problemi.append(f"{relativo}: segnaposto {m.group(0)} a pagina {numero}")
+    return problemi
+
+
+def file_modificati(base: str) -> set[str]:
+    righe = git("diff", "--name-status", base, "--", *CARTELLE.values()).splitlines()
+    return {r.split("\t")[-1] for r in righe if r and not r.startswith("D")}
 
 
 def git(*argomenti: str, testo: bool = True):
@@ -396,6 +457,11 @@ def main() -> int:
         documenti, problemi = analizza_tutti(consegne)
         if args.controlla and args.base:
             problemi += controlla_versioni(args.base, documenti)
+        if args.controlla:
+            da_leggere = file_modificati(args.base) if args.base else {d["file"] for d in documenti}
+            for d in documenti:
+                if d["tipo"] in CON_VERSIONE and d["file"] in da_leggere:
+                    problemi += controlla_contenuto(d["file"])
     except Errore as err:
         print(f"ERRORE: {err}", file=sys.stderr)
         return 1
