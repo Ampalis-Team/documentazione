@@ -2,20 +2,23 @@
 
 Script e dati delle automazioni descritte nelle Norme di Progetto (paragrafo sulle automazioni). I workflow sono in `.github/workflows/`, gli script qui. Gli script usano solo la libreria standard di Python 3.12, più `pypdf` dove leggono i PDF.
 
-| Workflow | Script | Quando |
-|---|---|---|
-| `vista-web.yml` | `vista-web/genera.py` | pull request e `main` (già presente; `genera.py` riconosce anche i report settimanali) |
-| `project-board-automatica.yml` | `project_board.py` | issue, pull request, push |
-| `scadenze.yml` | `scadenze.py` | ogni giorno, 7:00 |
-| `ricorrenti.yml` | `ricorrenti.py` | domenica, 20:00: diario di bordo e, nell'ultima settimana dello sprint, Piano di Progetto (nella milestone dello sprint che si chiude); lunedì, 18:00: verbale interno; martedì, 20:00: report settimanale per l'incontro con M31 del mercoledì; mercoledì, 17:00: verbale esterno |
-| `consuntivo.yml` | `consuntivo.py` | ogni lunedì, 7:00, e a mano |
-| `consegna.yml` | `consegna.py` | a mano, prima di RTB e PB |
-
-`consuntivo.py`, `consegna.py` e `ricorrenti.py` usano le funzioni di lettura dei PDF di `vista-web/genera.py`. In `genera.py` cambia solo il riconoscimento dei report settimanali (`documentazione-esterna/report-settimanali/AAAAMMGG_report-settimanale.pdf`): senza questa modifica il controllo della vista web segnala come errore il PDF di un report.
+| Workflow | Script | Quando | Controllo obbligatorio |
+|---|---|---|---|
+| `vista-web.yml` | `vista-web/genera.py` | pull request e `main` | sì: *Genera la vista web* |
+| `verifica.yml` | `verifica.py` | pull request e revisioni | sì: *Verifica della pull request* |
+| `commit.yml` | `commit.py` | pull request | sì: *Messaggi dei commit* |
+| `leggibilita.yml` | `leggibilita.py` | pull request con PDF | no, solo segnalazione |
+| `project-board-automatica.yml` | `project_board.py` | issue, pull request, push | no |
+| `scadenze.yml` | `scadenze.py` | ogni giorno, 7:00 (ora di Roma), con un recupero alle 15:33 (paragrafo sui ritardi) | no |
+| `ricorrenti.yml` | `ricorrenti.py` | ora di Roma: domenica, 20:00: diario di bordo e, nell'ultima settimana dello sprint, Piano di Progetto (nella milestone dello sprint che si chiude); lunedì, 18:00: verbale interno; martedì, 20:00: report settimanale per l'incontro con M31 del mercoledì; mercoledì, 17:00: verbale esterno; poi ogni due ore, per le issue che mancano (paragrafo sui ritardi) | no |
+| `consuntivo.yml` | `consuntivo.py` | solo a mano, a sprint concluso, con le issue dello sprint chiuse tranne il Piano di Progetto | no |
+| `consegna.yml` | `consegna.py` | a mano, prima di RTB e PB | no |
+| `.github/dependabot.yml` | Dependabot | ogni mese | no |
 
 Dati:
 - `ruoli.toml`: componenti e utenti GitHub, sprint con periodo e ruoli (matrice della Dichiarazione degli Impegni), costi orari;
-- `calendario-diari.toml`: date dei diari di bordo.
+- `calendario-diari.toml`: date dei diari di bordo;
+- `parole.txt`: parole corrette che il dizionario italiano non conosce.
 
 Li tiene aggiornati l'Amministratore. Se uno sprint si allunga (Norme di Progetto, metodo di lavoro), sposta le date di quello sprint e dei successivi in `ruoli.toml`, nelle milestone e nelle iterazioni della Project Board.
 
@@ -70,29 +73,45 @@ Dallo Sprint 2 il foglio Google Sheets serve solo alle ore di orologio che un'au
 
 La pubblicazione si aggiorna da sola quando cambia il foglio. Chi ha l'indirizzo può leggere la scheda, non modificarla. Le ore di riunione non si scrivono nel foglio: il consuntivo le prende dai verbali, contando solo i componenti nella lista dei partecipanti; chi è presente solo in parte si scrive nel verbale con l'orario tra parentesi, per esempio `Nome Cognome (dalle 17:00)`. Le ore dei verbali (scrittura, verifica, approvazione e firma) invece si scrivono nel foglio, colonna `Verbali`: non sono produttive e le issue dei verbali non hanno ore nella Project Board. L'indirizzo da salvare è quello del CSV (`.../pub?...&output=csv`), non quello della pagina web (`pubhtml`).
 
-Il consuntivo del lunedì alle 7:00 non comprende l'aggiornamento del Piano di Progetto, la cui issue si chiude dopo la riunione: dopo l'unione l'Amministratore lo riesegue a mano (*Run workflow*, con il numero dello sprint concluso).
+Il consuntivo non parte da solo: si avvia a mano (*Actions → Consuntivo delle ore → Run workflow*) a sprint concluso, di norma il lunedì di inizio del nuovo sprint, quando il foglio è compilato, i campi delle ore delle issue sono compilati e tutte le issue dello sprint sono chiuse, tranne l'aggiornamento del Piano di Progetto. Se nella milestone dello sprint restano altre issue aperte, l'esecuzione non calcola nulla: le elenca nel riepilogo e termina con un errore. Senza il numero dello sprint, vale l'ultimo sprint finito (compreso quello che finisce il giorno stesso). Il consuntivo non comprende l'aggiornamento del Piano di Progetto, la cui issue si chiude dopo la riunione: dopo l'unione l'Amministratore riesegue la stessa run con *Re-run all jobs*. Una riesecuzione usa il codice del giorno della prima esecuzione: per questo una run avviata prima di questa versione di `consuntivo.py`, che sceglieva lo sprint di ieri, non va rieseguita nei giorni seguenti, perché calcolerebbe lo sprint nuovo.
 
 ### 4. Etichette e tipi
 
 - Creare l'etichetta `infrastructure` (*Issues → Labels*), con la descrizione della tabella delle etichette delle Norme di Progetto.
+- Creare l'etichetta `automatic`, con la descrizione *Issue creata da un'automazione del repository*: `ricorrenti.py` la mette su ogni issue che crea, `consuntivo.py` sulle issue di avviso.
 - Nell'organizzazione (*Settings → Issue types*) devono esistere Task, Feature e Bug.
 
-### 5. Repository
+### 5. Ruleset *Protezione di main*
+
+Quando i nuovi workflow sono su `main`, in *Settings → Rules → Rulesets*: in *Require status checks to pass* aggiungere *Verifica della pull request* e *Messaggi dei commit* accanto a *Genera la vista web*. Il resto non cambia: una approvazione, bypass solo per il Responsabile (diari di bordo, report settimanali e firme dei verbali esterni), *Block force pushes*, *Restrict deletions*, solo *merge commit*.
+
+### 6. Repository
 
 Lasciare disattivata *Automatically delete head branches*.
 
 ## Avvisi delle esecuzioni programmate
 
-GitHub avvisa di un errore in un workflow programmato solo chi ha modificato per ultimo l'orario (`cron`) nel file. A ogni cambio di ruolo il nuovo Amministratore modifica la riga dell'orario in `scadenze.yml`, `ricorrenti.yml` e `consuntivo.yml`, per esempio spostando i minuti di uno (da `0 6 * * *` a `1 6 * * *`), con una pull request come le altre. Gli errori del consuntivo arrivano a tutti con la issue di avviso.
+GitHub avvisa di un errore in un workflow programmato solo chi ha modificato per ultimo l'orario (`cron`) nel file. A ogni cambio di ruolo il nuovo Amministratore modifica una riga dell'orario in `scadenze.yml` e `ricorrenti.yml`, per esempio spostando i minuti di uno (da `3 7 * * *` a `4 7 * * *`), con una pull request come le altre. Il consuntivo non ha orario: gli errori li vede chi lo avvia, e a tutti arrivano con la issue di avviso.
+
+## Ritardi delle esecuzioni programmate
+
+GitHub può far partire in ritardo le esecuzioni programmate, anche di ore, soprattutto allo scoccare dell'ora, oppure saltarle: tra il 2026-11-29 e il 2026-12-02 sono partite da 6 a 20 ore dopo l'orario e alcune non sono partite. Per questo `scadenze.yml` e `ricorrenti.yml` usano gli orari di Roma (campo `timezone`, che segue anche l'ora legale), partono qualche minuto dopo l'ora e non fanno partire due esecuzioni insieme.
+
+`scadenze.yml` parte alle 7:03 e di nuovo alle 15:33. Il promemoria si manda una sola volta per scadenza, il giorno prima; se quel giorno non è partito, per esempio perché l'esecuzione è slittata dopo la mezzanotte, `scadenze.py` lo manda il giorno della scadenza, solo per le issue che esistevano già da prima del giorno del promemoria.
+
+`ricorrenti.yml` parte tre minuti dopo ogni orario e poi ogni due ore. `ricorrenti.py` non guarda quale orario lo ha avviato, ma l'ora di Roma in cui parte: crea solo le issue il cui orario è già passato e che mancano ancora, fino alla loro scadenza (il lunedì per diario di bordo e Piano di Progetto, il giorno dell'incontro per il report settimanale, quattro giorni dopo per i verbali). Così un ritardo non anticipa e non sposta di giorno nessuna issue, e un'esecuzione saltata si recupera con la successiva.
+
+Una issue non si ricrea se ce n'è già una, aperta o chiusa, con lo stesso titolo, oppure una dello stesso tipo creata dopo l'orario, anche se poi il titolo è stato corretto (per esempio perché l'incontro ha cambiato giorno). Le issue appena create che l'elenco di GitHub non mostra ancora si cercano per numero. Una issue che non serve si chiude come non pianificata: se si cancellasse, l'automazione la ricreerebbe fino alla scadenza.
 
 ## Prove in locale
 
 Dalla cartella `automazioni`:
 
 ```
-OGGI=2026-11-29 PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # mostra le issue che creerebbe
-OGGI=2026-12-01 PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # il martedì: report settimanale del 2026-12-02
-OGGI=2026-12-02 PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # il mercoledì: verbale esterno del 2026-12-02
-python3 consegna.py                                              # documenti da approvare
+ADESSO="2026-12-06 20:05" PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # la domenica: diario di bordo e Piano di Progetto
+ADESSO="2026-12-08 20:05" PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # il martedì: report settimanale del 2026-12-09
+ADESSO="2026-12-09 17:05" PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # il mercoledì: verbale esterno del 2026-12-09
+python3 consegna.py                                                         # documenti da approvare
+python3 leggibilita.py ../documentazione-interna/norme-di-progetto.pdf
 python3 ../vista-web/genera.py --controlla
 ```

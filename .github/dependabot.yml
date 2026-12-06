@@ -1,0 +1,12 @@
+# Dependabot: apre una pull request quando esce una nuova versione di una
+# Action usata nei workflow. Le sue pull request seguono il ruleset di main
+# (Norme di Progetto, paragrafo sulle automazioni). Dal PoC si aggiungono gli
+# ecosistemi del codice (per esempio npm e docker) nel repository del codice.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels:
+      - infrastructure

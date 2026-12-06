@@ -1,7 +1,8 @@
 # Vista web della documentazione su GitHub Pages.
 # - Su ogni pull request: controlla i PDF (nomi, versione in copertina,
-#   registro, consegna) e che ogni PDF già su main, se modificato, abbia una
-#   versione più alta.
+#   registro, consegna, date, testo rosso e segnaposti) e che ogni PDF già su
+#   main, se modificato, abbia una versione più alta. Controllo obbligatorio
+#   nel ruleset di main.
 # - Su main: genera la pagina dai PDF presenti e la pubblica. Non fa commit.
 name: Vista web
 
@@ -34,8 +35,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Installa pypdf
-        run: python -m pip install pypdf==5.9.0
+      - name: Installa pypdf e pdfplumber
+        run: python -m pip install pypdf==5.9.0 pdfplumber==0.11.10
 
       - name: Controlla i PDF (pull request)
         if: github.event_name == 'pull_request'

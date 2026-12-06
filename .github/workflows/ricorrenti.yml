@@ -1,5 +1,4 @@
-# "Issue ricorrenti" (orari di Roma; gli orari cron sono in UTC, un'ora in meno
-# d'inverno e due d'estate):
+# "Issue ricorrenti" (orari di Roma, ora legale compresa):
 # - domenica alle 20:00: issue del diario di bordo del lunedì, se la data è nel
 #   calendario dei diari (automazioni/calendario-diari.toml), e nell'ultima
 #   settimana di ogni sprint quella dell'aggiornamento del Piano di Progetto,
@@ -8,6 +7,12 @@
 # - martedì alle 20:00: issue del report settimanale per l'incontro con M31 del
 #   mercoledì, assegnata al Responsabile dello sprint;
 # - mercoledì alle 17:00, dopo l'incontro con M31: issue del verbale esterno.
+# GitHub può far partire in ritardo le esecuzioni programmate, anche di ore,
+# soprattutto allo scoccare dell'ora, oppure saltarle. Per questo il workflow
+# parte tre minuti dopo ogni orario e poi ogni due ore, e ricorrenti.py crea
+# solo le issue il cui orario è già passato e che non ci sono ancora: un ritardo
+# non anticipa né sposta di giorno nessuna issue, e un'esecuzione saltata si
+# recupera alla successiva. Le esecuzioni non si sovrappongono (concurrency).
 # Gli errori delle esecuzioni programmate arrivano a chi ha modificato per
 # ultimo l'orario qui sotto: lo modifica l'Amministratore di ogni sprint.
 # Issue e commenti li scrive la GitHub App del gruppo (Ampalis Team
@@ -17,15 +22,25 @@ name: Issue ricorrenti
 
 on:
   schedule:
-    - cron: "0 19 * * 0"
-    - cron: "0 17 * * 1"
-    - cron: "0 19 * * 2"
-    - cron: "0 16 * * 3"
+    - cron: "3 20 * * 0"
+      timezone: "Europe/Rome"
+    - cron: "3 18 * * 1"
+      timezone: "Europe/Rome"
+    - cron: "3 20 * * 2"
+      timezone: "Europe/Rome"
+    - cron: "3 17 * * 3"
+      timezone: "Europe/Rome"
+    - cron: "33 */2 * * *"
+      timezone: "Europe/Rome"
   workflow_dispatch:
 
 permissions:
   contents: read
   issues: write
+
+concurrency:
+  group: issue-ricorrenti
+  cancel-in-progress: false
 
 jobs:
   ricorrenti:

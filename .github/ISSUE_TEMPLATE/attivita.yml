@@ -1,0 +1,25 @@
+name: Attività
+description: Una attività del gruppo, con origine e scadenza (Norme di Progetto, paragrafo sulle issue)
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Titolo all'infinito, con i titoli standard per le attività ricorrenti.
+        Prima di creare la issue scegli assegnatario (uno solo, se ci sono ore da registrare), tipo, etichette e milestone.
+  - type: input
+    id: origine
+    attributes:
+      label: Origine
+      description: Il verbale, la decisione o l'azione da cui nasce l'attività
+      placeholder: "verbale interno del 2026-11-23, decisione VI9-D05"
+    validations:
+      required: true
+  - type: input
+    id: scadenza
+    attributes:
+      label: Scadenza
+      description: Data nel formato AAAA-MM-GG
+      placeholder: "2026-11-29"
+    validations:
+      required: true

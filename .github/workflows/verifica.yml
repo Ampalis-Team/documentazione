@@ -1,0 +1,46 @@
+# Controllo obbligatorio "Verifica della pull request" (Norme di Progetto,
+# paragrafo sui rami e la protezione di main): l'approvazione la impone il
+# ruleset; questo controllo verifica che approvino i verificatori scritti nel
+# registro e blocca i verbali sotto la 1.0.0. Diari di bordo, report
+# settimanali e firme dei verbali esterni si uniscono con il bypass del
+# Responsabile.
+name: Verifica
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: verifica-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verifica:
+    name: Verifica della pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Scarica il repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepara Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa pypdf
+        run: python -m pip install pypdf==5.9.0
+
+      - name: Controlla verifica ed eccezioni
+        working-directory: automazioni
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python verifica.py
