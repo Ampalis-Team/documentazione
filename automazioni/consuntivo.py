@@ -21,7 +21,12 @@ gli assegnatari sono più di uno, le Ore effettive scritte contano per ciascuno 
 ognuno con il proprio ruolo, e il riepilogo lo segnala senza errore. Ore di verifica: dei componenti scelti nel campo Verificatori,
 se compilato (verifica divisa in parti uguali); altrimenti dei componenti che hanno
 approvato la pull request che ha chiuso la issue, divise in parti uguali se sono
-più di uno. Le ore di verifica contano sempre come lavoro da Verificatore, chiunque
+più di uno. Se la issue è stata chiusa da un commit (con Closes #N nel messaggio) e
+non dalla pull request, gli approvatori sono quelli della pull request unita che
+contiene quel commit, oppure, se non c'è, di quella unita che cita la issue; il
+riepilogo lo segnala senza errore. Ore di verifica scritte senza nessun verificatore
+(campo Verificatori vuoto e nessuna approvazione trovata) sono un dato mancante: non
+si contano e si segnalano, invece di perderle. Le ore di verifica contano sempre come lavoro da Verificatore, chiunque
 le svolga; le ore effettive con il ruolo del campo Ruolo (se diverso), compilato quando un
 componente svolge una issue in un ruolo diverso dal suo, altrimenti con il ruolo
 della matrice. L'aggiornamento del Piano di Progetto conta come lavoro da Responsabile,
@@ -79,7 +84,37 @@ QUERY = """query($org:String!,$n:Int!,$dopo:String){organization(login:$org){pro
   content{... on Issue{number title state stateReason url milestone{title} assignees(first:5){nodes{login}}
    subIssues(first:1){totalCount}
    timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{closer{
-    ... on PullRequest{number reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}}"""
+    ... on PullRequest{number reviews(states:APPROVED,first:10){nodes{author{login}}}}
+    ... on Commit{oid associatedPullRequests(first:5){nodes{number merged
+     reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}
+   riferimenti:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],last:20){nodes{... on CrossReferencedEvent{
+    source{... on PullRequest{number merged reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}"""
+
+
+def approvatori(pull_request: dict | None) -> list[str]:
+    """Utenti che hanno approvato una pull request (nodo GraphQL)."""
+    return sorted({r["author"]["login"] for r in ((pull_request or {}).get("reviews") or {}).get("nodes", [])
+                   if r and r.get("author")})
+
+
+def verifica_della_chiusura(closer: dict, riferimenti: list[dict]) -> tuple[list[str], int | None, str]:
+    """Approvatori della pull request con cui la issue è stata chiusa, numero della pull
+    request e come è stata trovata: "pull request" se l'ha chiusa la pull request,
+    "commit" se l'ha chiusa un commit contenuto in una pull request unita, "riferimento"
+    se l'ha chiusa un commit e la pull request unita è solo una di quelle che citano la
+    issue, "" se non se ne trova nessuna."""
+    if "reviews" in closer:                                   # chiusa dalla pull request
+        return approvatori(closer), closer.get("number"), "pull request"
+    candidate = [(pr, "commit") for pr in (closer.get("associatedPullRequests") or {}).get("nodes", [])
+                 if pr and pr.get("merged")]
+    if "oid" in closer or not closer:                         # chiusa da un commit, o a mano
+        candidate += [(r["source"], "riferimento") for r in riferimenti
+                      if r and (r.get("source") or {}).get("merged")]
+    for pr, modo in candidate:
+        chi = approvatori(pr)
+        if chi:
+            return chi, pr.get("number"), modo
+    return [], None, ""
 
 
 def nomi_opzioni(valore) -> list[str]:
@@ -163,6 +198,8 @@ def elementi() -> list[dict]:
                      if v and "options" in v and v.get("field")}
             chiusura = issue["timelineItems"]["nodes"]
             closer = (chiusura[0].get("closer") or {}) if chiusura else {}
+            riferimenti = (issue.get("riferimenti") or {}).get("nodes", [])
+            verificatori, pull_request, modo = verifica_della_chiusura(closer, riferimenti)
             tutti.append({
                 "numero": issue["number"], "titolo": issue["title"], "stato": issue["state"],
                 "senza_ore": issue.get("stateReason") == "NOT_PLANNED"
@@ -172,9 +209,9 @@ def elementi() -> list[dict]:
                 "ruolo": scelte.get(CAMPO_RUOLO),
                 "milestone": (issue.get("milestone") or {}).get("title"),
                 "assegnatari": [a["login"] for a in issue["assignees"]["nodes"]],
-                "verificatori": sorted({r["author"]["login"] for r in (closer.get("reviews") or {}).get("nodes", [])
-                                        if r.get("author")}),
-                "pull_request": closer.get("number"),
+                "verificatori": verificatori,
+                "pull_request": pull_request,
+                "modo": modo,
                 "effettive": campi.get("Ore effettive"),
                 "verifica": campi.get("Ore di verifica"),
             })
@@ -374,6 +411,9 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                 for verificatore in validi:
                     aggiungi(verificatore, VERIFICA, v["verifica"] / len(validi))
         elif v["verificatori"]:
+            if v.get("modo") in ("commit", "riferimento") and v["verifica"] is not None:
+                NOTE.append(f"#{v['numero']}: chiusa da un commit, Ore di verifica di chi ha approvato "
+                            f"la pull request #{v['pull_request']}")
             if v["verifica"] is None:
                 if not v["senza_ore"]:
                     chi = " ".join(f"@{u}" for u in v["verificatori"])
@@ -383,6 +423,13 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                     vn = c.nome_di(ruoli, u)
                     if vn:
                         aggiungi(vn, VERIFICA, v["verifica"] / len(v["verificatori"]))
+                    else:
+                        problemi.append(f"#{v['numero']}: {u} ha approvato la pull request ma non è "
+                                        "in automazioni/ruoli.toml")
+        elif v["verifica"]:                      # ore di verifica senza nessun verificatore: dato mancante
+            chi = " ".join(f"@{u}" for u in v["assegnatari"])
+            problemi.append(f"#{v['numero']} *{v['titolo']}*: Ore di verifica {v['verifica']:g} senza verificatore "
+                            f"(nessuna approvazione trovata): scegliere chi ha verificato nel campo Verificatori ({chi})")
     return tot, problemi
 
 
