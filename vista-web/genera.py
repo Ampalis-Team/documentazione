@@ -24,7 +24,9 @@ Uso, dalla radice del repository:
     controlla i PDF senza generare (la CI lo fa su ogni pull request); con
     --base controlla anche che ogni PDF già presente nel riferimento indicato,
     se modificato, abbia una versione più alta, e che i PDF modificati non
-    abbiano testo rosso né segnaposti (senza --base li controlla tutti).
+    abbiano testo rosso né segnaposti (senza --base li controlla tutti);
+    controlla anche che i collegamenti dei PDF modificati al Glossario portino
+    a una chiave che esiste e, se il Glossario cambia, che non perda chiavi.
 
 Opzioni: --uscita CARTELLA
 
@@ -79,6 +81,12 @@ RE_APPROVAZIONE = re.compile(r"(\d+)\.0\.0 (\d{4}-\d{2}-\d{2}) \D{0,80}?Approvaz
 RE_DESTINATARI = re.compile(r"Destinatari (.+?)(?: Redazione |$)")
 REGISTRO = "Registro delle modifiche"
 RE_DATA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+# Collegamenti dei termini al Glossario (comando \gl del preambolo comune): indirizzo del
+# Glossario nella vista web, seguito da #nameddest= e dalla chiave della voce
+GLOSSARIO = "documentazione-interna/glossario.pdf"
+URL_GLOSSARIO = "https://ampalis-team.github.io/documentazione/" + GLOSSARIO
+# Destinazioni con nome che hyperref crea da solo e che non sono chiavi del Glossario
+RE_DESTINAZIONE_LATEX = re.compile(r"^Doc-Start$|\.")
 # Segnaposti dei modelli che non devono restare in copertina e nel registro
 RE_SEGNAPOSTO = re.compile(r"\[(?:X\.Y\.Z|AAAA-MM-GG|AAAAMMGG|Nome Cognome|Stato|azienda|"
                            r"Esterno / Interno|Una frase[^\]]*)\]")
@@ -327,6 +335,50 @@ def controlla_contenuto(relativo: str) -> list[str]:
     return problemi
 
 
+def chiavi_glossario(sorgente: Path | bytes) -> set[str]:
+    """Chiavi delle voci del Glossario: le destinazioni con nome del PDF."""
+    lettore = PdfReader(io.BytesIO(sorgente) if isinstance(sorgente, bytes) else sorgente)
+    return {str(n) for n in lettore.named_destinations if not RE_DESTINAZIONE_LATEX.search(str(n))}
+
+
+def controlla_collegamenti(relativo: str, chiavi: set[str]) -> list[str]:
+    """Collegamenti al Glossario che portano a una chiave che non esiste."""
+    problemi = []
+    lettore = PdfReader(RADICE / relativo)
+    for numero, pagina in enumerate(lettore.pages, 1):
+        annotazioni = pagina.get("/Annots")
+        for annotazione in (annotazioni.get_object() if annotazioni else []):
+            azione = annotazione.get_object().get("/A")
+            azione = azione.get_object() if azione else {}
+            uri = str(azione.get("/URI") or "")
+            if not uri.startswith(URL_GLOSSARIO + "#"):
+                continue
+            frammento = uri.split("#", 1)[1]
+            chiave = frammento.removeprefix("nameddest=")
+            if chiave not in chiavi:
+                problemi.append(f"{relativo}: a pagina {numero} un collegamento al Glossario porta alla "
+                                f"chiave {chiave}, che non esiste nel Glossario")
+    return sorted(set(problemi), key=problemi.index)
+
+
+def controlla_glossario(base: str | None) -> tuple[set[str], list[str]]:
+    """Chiavi del Glossario attuale e, se il Glossario è cambiato rispetto a base,
+    le chiavi tolte: una chiave non cambia più e non si toglie."""
+    if not (RADICE / GLOSSARIO).exists():
+        return set(), []
+    chiavi = chiavi_glossario(RADICE / GLOSSARIO)
+    problemi = []
+    if base and GLOSSARIO in file_modificati(base):
+        try:
+            prima = chiavi_glossario(git("show", f"{base}:{GLOSSARIO}", testo=False))
+        except Errore:
+            prima = set()
+        for chiave in sorted(prima - chiavi):
+            problemi.append(f"{GLOSSARIO}: tolta la chiave {chiave}; una chiave non cambia più: se la voce "
+                            "si toglie o si unisce a un'altra, la chiave passa alla voce che la sostituisce")
+    return chiavi, problemi
+
+
 def file_modificati(base: str) -> set[str]:
     righe = git("diff", "--name-status", base, "--", *CARTELLE.values()).splitlines()
     return {r.split("\t")[-1] for r in righe if r and not r.startswith("D")}
@@ -459,9 +511,12 @@ def main() -> int:
             problemi += controlla_versioni(args.base, documenti)
         if args.controlla:
             da_leggere = file_modificati(args.base) if args.base else {d["file"] for d in documenti}
+            chiavi, problemi_glossario = controlla_glossario(args.base)
+            problemi += problemi_glossario
             for d in documenti:
                 if d["tipo"] in CON_VERSIONE and d["file"] in da_leggere:
                     problemi += controlla_contenuto(d["file"])
+                    problemi += controlla_collegamenti(d["file"], chiavi)
     except Errore as err:
         print(f"ERRORE: {err}", file=sys.stderr)
         return 1
