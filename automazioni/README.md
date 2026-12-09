@@ -8,7 +8,7 @@ Script e dati delle automazioni descritte nelle Norme di Progetto (paragrafo sul
 | `verifica.yml` | `verifica.py` | pull request e revisioni | sì: *Verifica della pull request* |
 | `commit.yml` | `commit.py` | pull request | sì: *Messaggi dei commit* |
 | `leggibilita.yml` | `leggibilita.py` | pull request con PDF | no, solo segnalazione |
-| `project-board-automatica.yml` | `project_board.py` | issue, pull request, push | no |
+| `project-board-automatica.yml` | `project_board.py` | issue, pull request, push; non per Dependabot, le cui esecuzioni non ricevono i secret | no |
 | `scadenze.yml` | `scadenze.py` | ogni giorno, 7:00 (ora di Roma), con un recupero alle 15:33 (paragrafo sui ritardi) | no |
 | `ricorrenti.yml` | `ricorrenti.py` | ora di Roma: domenica, 20:00: diario di bordo e, nell'ultima settimana dello sprint, Piano di Progetto (nella milestone dello sprint che si chiude); lunedì, 18:00: verbale interno; martedì, 20:00: report settimanale per l'incontro con M31 del mercoledì; mercoledì, 17:00: verbale esterno; poi ogni due ore, per le issue che mancano (paragrafo sui ritardi) | no |
 | `consuntivo.yml` | `consuntivo.py` | solo a mano, a sprint concluso, con le issue dello sprint chiuse tranne il Piano di Progetto | no |
