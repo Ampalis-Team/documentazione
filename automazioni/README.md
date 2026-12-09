@@ -7,6 +7,7 @@ Script e dati delle automazioni descritte nelle Norme di Progetto (paragrafo sul
 | `vista-web.yml` | `vista-web/genera.py` | pull request e `main` | sì: *Genera la vista web* |
 | `verifica.yml` | `verifica.py`, poi `riesegui.py` | pull request e revisioni | sì: *Verifica della pull request* |
 | `commit.yml` | `commit.py`, poi `riesegui.py` | pull request | sì: *Messaggi dei commit* |
+| `rami.yml` | `rami.py` | pull request | sì: *Nome del ramo* |
 | `leggibilita.yml` | `leggibilita.py` | pull request con PDF | no, solo segnalazione |
 | `project-board-automatica.yml` | `project_board.py` | issue, pull request, push; non per Dependabot, le cui esecuzioni non ricevono i secret | no |
 | `scadenze.yml` | `scadenze.py` | ogni giorno, 7:00 (ora di Roma), con un recupero alle 15:33 (paragrafo sui ritardi) | no |
@@ -81,27 +82,24 @@ Il consuntivo non parte da solo: si avvia a mano (*Actions → Consuntivo delle 
 - Creare l'etichetta `automatic`, con la descrizione *Issue creata da un'automazione del repository*: `ricorrenti.py` la mette su ogni issue che crea, `consuntivo.py` sulle issue di avviso.
 - Nell'organizzazione (*Settings → Issue types*) devono esistere Task, Feature e Bug.
 
-### 5. Ruleset *Protezione di main*
+### 5. Ruleset
 
-Quando i nuovi workflow sono su `main`, in *Settings → Rules → Rulesets*: in *Require status checks to pass* aggiungere *Verifica della pull request* e *Messaggi dei commit* accanto a *Genera la vista web*. Il resto non cambia: una approvazione, bypass solo per il Responsabile (diari di bordo, report settimanali e firme dei verbali esterni), *Block force pushes*, *Restrict deletions*, solo *merge commit*.
+In *Settings → Rules → Rulesets* ci sono due ruleset (Norme di Progetto, paragrafo sui ruleset):
+- *Protezione dei push verso main*, sul ramo predefinito: pull request con almeno un'approvazione, *Dismiss stale pull request approvals* spento, solo *merge commit*, *Block force pushes*; in *Require status checks to pass* i controlli obbligatori *Genera la vista web*, *Verifica della pull request*, *Messaggi dei commit* e, dopo l'unione di `rami.yml`, *Nome del ramo*, tutti con origine GitHub Actions e senza *Require branches to be up to date*;
+- *Protezione cancellazione dei branch*, su tutti i rami: *Restrict deletions*.
+
+In entrambi la lista delle eccezioni (*Bypass list*) ha solo il Responsabile in carica: a ogni cambio di sprint l'Amministratore del nuovo sprint vi sostituisce il Responsabile uscente con quello nuovo, insieme a `ruoli.toml`. Il Responsabile usa il bypass del primo ruleset solo per diari di bordo, report settimanali e firme dei verbali esterni, e quello del secondo per cancellare i rami uniti.
 
 ### 6. Repository
 
-Lasciare disattivata *Automatically delete head branches*.
+Lasciare disattivata *Automatically delete head branches*: i rami di lavoro li cancella il Responsabile subito dopo l'unione, dalla pagina della pull request (*Delete branch*), perché il ruleset vieta la cancellazione agli altri componenti.
 
-## Verifica della pull request
+## Nome del ramo
 
-`verifica.py` controlla, su ogni pull request e a ogni revisione:
-- che l'autore della pull request sia l'autore della riga nuova del registro e che approvino tutti i verificatori scritti nella riga e nessun altro;
-- che un verbale abbia almeno la versione 1.0.0, cioè l'approvazione per il rilascio del Responsabile;
-- che dopo ogni approvazione sia arrivato al più il commit di approvazione per il rilascio del Responsabile in carica (messaggio `Approvato per il rilascio ...`, autore il Responsabile dello sprint del giorno del commit, letto da `ruoli.toml`): ogni altro commit, comprese le unioni di `main` nel ramo, richiede una nuova approvazione. Il ruleset non annulla le approvazioni con i nuovi commit (*Dismiss stale pull request approvals* spento), perché annullerebbe quella del verificatore al commit del Responsabile: questo controllo ne prende il posto. Vale anche per le pull request senza registro, come quelle delle automazioni;
-- che ogni file aggiunto o modificato stia nella cartella del suo tipo (Norme di Progetto, tabella delle cartelle dei documenti): i PDF solo in `documentazione-esterna/`, `documentazione-interna/` e `template/`; verbali, diari di bordo e report settimanali nelle loro sottocartelle; i documenti senza data nella cartella dell'elenco `CARTELLE_DOCUMENTI`; i modelli direttamente in `template/`, con il nome `template-<documento>.pdf`; nelle cartelle dei documenti solo PDF. Un documento nuovo senza data entra prima nella tabella delle Norme di Progetto e poi in `CARTELLE_DOCUMENTI`, con una pull request di tipo `chore`.
-
-## Controlli rossi risolti
-
-Un controllo rosso non deve restare rosso dopo che la causa è stata risolta, altrimenti la pull request risulta *unstable* e si rischia di unirla con il bypass. Se la causa si risolve con un nuovo commit, i controlli ripartono da soli sul nuovo commit. Se invece si risolve sullo stesso commit (l'approvazione del verificatore per *Verifica della pull request*, il titolo o la descrizione corretti per *Messaggi dei commit*), il controllo riparte e diventa verde, ma resta visibile anche il rosso di prima. Per questo `verifica.yml` e `commit.yml`, quando il controllo è verde, finiscono con `riesegui.py`, che riesegue (*rerun-failed-jobs*) le esecuzioni rosse dello stesso workflow sullo stesso commit della stessa pull request; serve il permesso `actions: write`. `verifica.yml` non ha più un gruppo di concorrenza: la riesecuzione vi entrerebbe e annullerebbe l'esecuzione in corso.
-
-Gli altri workflow non ne hanno bisogno: *Genera la vista web* dipende solo dai file del commit e da `main` e si risolve sempre con un nuovo commit; *Leggibilità e ortografia* non è obbligatorio e diventa rosso solo per un guasto; quelli a orario o a mano non sono legati alle pull request. Il Responsabile unisce solo dopo che i controlli sono ripartiti dopo l'ultima approvazione e, per *Genera la vista web*, controlla che nel frattempo non sia stata unita un'altra pull request sullo stesso documento.
+`rami.py` controlla il nome del ramo di ogni pull request (i rami `dependabot/` sono esclusi):
+- forma `tipo/nome`, con tipo `docs`, `feat`, `fix` o `chore` e il nome in minuscolo, con lettere, cifre, trattini, punti e il trattino basso dei file con la data;
+- `docs/` con un solo PDF: il nome del file senza estensione, seguito dalla versione della issue (`docs/norme-di-progetto-1.7.0`); solo il nome per la prima pubblicazione di un documento con la data (`docs/20261207_verbale-interno`), per diari di bordo, report settimanali e modelli. La versione in copertina ha lo stesso X del ramo e Y uguale o maggiore (le correzioni chieste dalla verifica alzano Z, le aggiunte Y), oppure è la X+1.0.0 dell'approvazione per il rilascio aggiunta nella stessa pull request. Con più PDF il controllo guarda solo la forma;
+- `feat/`, `fix/` e `chore/`: il numero di una issue aperta, citata nei commit con ` - Refs #N`, in fondo al nome (`fix/consuntivo-154`).
 
 ## Avvisi delle esecuzioni programmate
 
