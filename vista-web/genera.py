@@ -463,7 +463,7 @@ def blocco(uso: str, documenti: list[dict]) -> str:
                                                  key=lambda d: d["titolo"].casefold())))
     parti.append(elenco_html(titolo_verbali, piu_recenti("verbale")))
     parti.append(elenco_html("Diari di bordo", piu_recenti("diario")))
-    parti.append(elenco_html("Report settimanali", piu_recenti("report")))
+    parti.append(elenco_html("Report settimanali per M31", piu_recenti("report")))
     parti.append("</section>")
     return "".join(parti)
 
