@@ -5,8 +5,8 @@ Script e dati delle automazioni descritte nelle Norme di Progetto (paragrafo sul
 | Workflow | Script | Quando | Controllo obbligatorio |
 |---|---|---|---|
 | `vista-web.yml` | `vista-web/genera.py` | pull request e `main` | sì: *Genera la vista web* |
-| `verifica.yml` | `verifica.py` | pull request e revisioni | sì: *Verifica della pull request* |
-| `commit.yml` | `commit.py` | pull request | sì: *Messaggi dei commit* |
+| `verifica.yml` | `verifica.py`, poi `riesegui.py` | pull request e revisioni | sì: *Verifica della pull request* |
+| `commit.yml` | `commit.py`, poi `riesegui.py` | pull request | sì: *Messaggi dei commit* |
 | `leggibilita.yml` | `leggibilita.py` | pull request con PDF | no, solo segnalazione |
 | `project-board-automatica.yml` | `project_board.py` | issue, pull request, push; non per Dependabot, le cui esecuzioni non ricevono i secret | no |
 | `scadenze.yml` | `scadenze.py` | ogni giorno, 7:00 (ora di Roma), con un recupero alle 15:33 (paragrafo sui ritardi) | no |
@@ -96,6 +96,12 @@ Lasciare disattivata *Automatically delete head branches*.
 - che un verbale abbia almeno la versione 1.0.0, cioè l'approvazione per il rilascio del Responsabile;
 - che dopo ogni approvazione sia arrivato al più il commit di approvazione per il rilascio del Responsabile in carica (messaggio `Approvato per il rilascio ...`, autore il Responsabile dello sprint del giorno del commit, letto da `ruoli.toml`): ogni altro commit, comprese le unioni di `main` nel ramo, richiede una nuova approvazione. Il ruleset non annulla le approvazioni con i nuovi commit (*Dismiss stale pull request approvals* spento), perché annullerebbe quella del verificatore al commit del Responsabile: questo controllo ne prende il posto. Vale anche per le pull request senza registro, come quelle delle automazioni;
 - che ogni file aggiunto o modificato stia nella cartella del suo tipo (Norme di Progetto, tabella delle cartelle dei documenti): i PDF solo in `documentazione-esterna/`, `documentazione-interna/` e `template/`; verbali, diari di bordo e report settimanali nelle loro sottocartelle; i documenti senza data nella cartella dell'elenco `CARTELLE_DOCUMENTI`; i modelli direttamente in `template/`, con il nome `template-<documento>.pdf`; nelle cartelle dei documenti solo PDF. Un documento nuovo senza data entra prima nella tabella delle Norme di Progetto e poi in `CARTELLE_DOCUMENTI`, con una pull request di tipo `chore`.
+
+## Controlli rossi risolti
+
+Un controllo rosso non deve restare rosso dopo che la causa è stata risolta, altrimenti la pull request risulta *unstable* e si rischia di unirla con il bypass. Se la causa si risolve con un nuovo commit, i controlli ripartono da soli sul nuovo commit. Se invece si risolve sullo stesso commit (l'approvazione del verificatore per *Verifica della pull request*, il titolo o la descrizione corretti per *Messaggi dei commit*), il controllo riparte e diventa verde, ma resta visibile anche il rosso di prima. Per questo `verifica.yml` e `commit.yml`, quando il controllo è verde, finiscono con `riesegui.py`, che riesegue (*rerun-failed-jobs*) le esecuzioni rosse dello stesso workflow sullo stesso commit della stessa pull request; serve il permesso `actions: write`. `verifica.yml` non ha più un gruppo di concorrenza: la riesecuzione vi entrerebbe e annullerebbe l'esecuzione in corso.
+
+Gli altri workflow non ne hanno bisogno: *Genera la vista web* dipende solo dai file del commit e da `main` e si risolve sempre con un nuovo commit; *Leggibilità e ortografia* non è obbligatorio e diventa rosso solo per un guasto; quelli a orario o a mano non sono legati alle pull request. Il Responsabile unisce solo dopo che i controlli sono ripartiti dopo l'ultima approvazione e, per *Genera la vista web*, controlla che nel frattempo non sia stata unita un'altra pull request sullo stesso documento.
 
 ## Avvisi delle esecuzioni programmate
 
