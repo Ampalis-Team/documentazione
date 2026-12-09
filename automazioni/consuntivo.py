@@ -31,10 +31,12 @@ le svolga; le ore effettive con il ruolo del campo Ruolo (se diverso), compilato
 componente svolge una issue in un ruolo diverso dal suo, altrimenti con il ruolo
 della matrice. L'aggiornamento del Piano di Progetto conta come lavoro da Responsabile,
 nello sprint della sua milestone, cioè quello che si chiude (transizione tra sprint).
-Scrittura, verifica, approvazione e firma dei verbali non sono ore produttive
-(indicazione del docente del 2026-11-30): si scrivono nel foglio, colonna Verbali, e le
-issue dei verbali (titoli che cominciano con "Scrivere verbale" o "Far approvare e
-firmare verbale") non hanno ore nella Project Board: il consuntivo le ignora.
+La durata di riunioni e incontri e la stesura dei verbali non sono ore produttive
+(indicazione del docente del 2026-11-30): la durata si ricava dai verbali, la stesura si
+scrive nel foglio, colonna Verbali. Nelle issue della stesura di un verbale (titoli che
+cominciano con "Scrivere verbale") il consuntivo non legge quindi le Ore effettive, ma
+conta le Ore di verifica, che sono lavoro produttivo del Verificatore. Approvazione e
+firma dei verbali esterni sono lavoro del Responsabile e si contano come le altre issue.
 Le issue madri (con sotto-issue) e le issue chiuse come non pianificate non hanno
 ore: non si segnalano come incomplete, ma le ore scritte si contano.
 
@@ -69,7 +71,7 @@ TITOLO_AVVISO = "Riempire dati riguardanti ore produttive mancanti, necessarie p
 TITOLO_AVVISO_FOGLIO = "Correggere il foglio delle ore di orologio, necessario per il consuntivo"
 TITOLO_PIANO = "Aggiornare il Piano di Progetto"
 NOTE: list[str] = []                  # segnalazioni senza errore, nel riepilogo
-TITOLI_VERBALI = ("Scrivere verbale", "Far approvare e firmare verbale")   # ore nel foglio, non qui
+TITOLO_STESURA = "Scrivere verbale"   # stesura nel foglio, non qui; la verifica si conta
 CAMPO_RUOLO = "Ruolo (se diverso)"  # campo a scelta della Project Board
 USCITA = c.RADICE / "consuntivo"
 RE_ORA = re.compile(r"\bOra (\d{1,2})[:.](\d{2}) ?[–-] ?(\d{1,2})[:.](\d{2})")
@@ -323,8 +325,8 @@ def ore_foglio(ruoli: dict, sprint: dict) -> tuple[dict[str, tuple[float, float,
     col = {x.strip(): i for i, x in enumerate(righe[intestazione])}
     problemi = []
     if "Verbali" not in col:
-        problemi.append("nel foglio manca la colonna Verbali (ore di orologio per scrittura, verifica, "
-                        "approvazione e firma dei verbali), accanto a Formazione e Altro")
+        problemi.append("nel foglio manca la colonna Verbali (ore di orologio per la stesura dei "
+                        "verbali), accanto a Formazione e Altro")
 
     def numero(x: str) -> float:
         x = x.strip().replace(".", "").replace(",", ".") if "," in x else x.strip()
@@ -354,21 +356,20 @@ VERIFICA = "Ve"                       # le ore di verifica sono sempre da Verifi
 
 
 def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str]]:
-    """Ore produttive per (componente, ruolo) e problemi trovati. Le issue dei verbali si
-    saltano: le loro ore sono nel foglio."""
+    """Ore produttive per (componente, ruolo) e problemi trovati. Nelle issue della stesura
+    dei verbali si contano solo le Ore di verifica: la stesura è nel foglio."""
     numero = sprint["numero"]
     tot = defaultdict(lambda: {"produttive": 0.0})
     problemi = []
     for v in voci:
         if v["milestone"] != f"Sprint {numero}":
             continue
-        if v["titolo"].startswith(TITOLI_VERBALI):
-            continue                                # ore dei verbali: nel foglio, non sono produttive
+        stesura = v["titolo"].startswith(TITOLO_STESURA)   # stesura nel foglio: solo la verifica è produttiva
 
         def aggiungi(chi: str, ruolo: str, ore: float) -> None:
             tot[(chi, ruolo)]["produttive"] += ore
         ruolo_forzato = "Re" if v["titolo"].startswith(TITOLO_PIANO) else None
-        if not v["assegnatari"]:
+        if not v["assegnatari"] and not stesura:
             if v["stato"] == "CLOSED" and not v["senza_ore"]:
                 problemi.append(f"#{v['numero']}: nessun assegnatario")
             continue
@@ -379,14 +380,18 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                 nomi.append(nome)
             else:
                 problemi.append(f"#{v['numero']}: {utente} non è in automazioni/ruoli.toml")
-        if not nomi:
+        if not nomi and not stesura:
             continue
         ruolo_scelto = SIGLE.get(v.get("ruolo") or "")
         if v.get("ruolo") and not ruolo_scelto:
             problemi.append(f"#{v['numero']}: il campo {CAMPO_RUOLO} vale {v['ruolo']}, che non è un ruolo")
         if v["stato"] != "CLOSED":
             continue
-        if v["effettive"] is None:
+        if stesura:
+            if v["effettive"]:
+                NOTE.append(f"#{v['numero']}: Ore effettive {v['effettive']:g} non contate, perché la stesura "
+                            "dei verbali va nel foglio, colonna Verbali")
+        elif v["effettive"] is None:
             if not v["senza_ore"]:
                 chi = " ".join(f"@{u}" for u in v["assegnatari"])
                 problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore effettive ({chi})")
