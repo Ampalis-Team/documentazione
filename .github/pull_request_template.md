@@ -1,8 +1,6 @@
 Closes #
 
-<!-- Titolo: il messaggio del commit del prodotto, senza " - Refs #N" (Norme di Progetto, tabella dei titoli standard). -->
+Sezioni modificate: 
 
-- [ ] Versione alzata in copertina e nella prima riga del registro
-- [ ] Riga del registro con autore e verificatore
-- [ ] Verificatore indicato come revisore, Responsabile come assegnatario
-- [ ] Commit con " - Refs #N"
+<!-- Titolo: il messaggio del commit del prodotto, senza " - Refs #N" (Norme di Progetto, tabella dei titoli standard).
+Sezioni modificate: solo per i documenti, le sezioni che la pull request cambia, per esempio 2.5, 4.1, registro; per i verbali nuovi e per il codice si toglie la riga. -->
