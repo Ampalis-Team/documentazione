@@ -5,6 +5,11 @@
 # Il token per la Project Board lo dà la GitHub App dell'organizzazione
 # (variabile APP_CLIENT_ID, secret APP_PRIVATE_KEY); serve anche la variabile
 # PROGETTO_NUMERO. Finché mancano, l'automazione non fa nulla.
+# Le esecuzioni avviate da Dependabot non ricevono i secret delle Actions, quindi
+# non avrebbero il token della GitHub App e fallirebbero: per loro il job si salta.
+# Gli aggiornamenti di versione di Dependabot non hanno issue né ore, quindi non
+# serve spostarli tra le iterazioni e le colonne; nella Project Board li aggiunge
+# comunque l'automazione compresa Auto-add to project.
 name: Project Board automatica
 
 on:
@@ -21,6 +26,7 @@ permissions:
 jobs:
   project:
     name: Project Board automatica
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
