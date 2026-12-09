@@ -2,6 +2,8 @@
 # sui commit): participio passato, " - Refs #N" con una issue aperta, nessuna
 # parola chiave di chiusura, titolo della pull request uguale a un messaggio,
 # Closes #N (o Refs #N) nella descrizione per ogni issue citata nei commit.
+# Quando il controllo è verde, l'ultimo passo riesegue le sue esecuzioni rosse
+# sullo stesso commit (riesegui.py), per esempio dopo un titolo corretto.
 name: Messaggi dei commit
 
 on:
@@ -9,6 +11,7 @@ on:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
+  actions: write          # per rieseguire le esecuzioni rosse risolte
   contents: read
   pull-requests: read
   issues: read
@@ -32,3 +35,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python commit.py
+
+      - name: Riesegui le esecuzioni rosse risolte
+        working-directory: automazioni
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python riesegui.py
