@@ -3,7 +3,9 @@
 # ruleset; questo controllo verifica che approvino i verificatori scritti nel
 # registro e blocca i verbali sotto la 1.0.0. Diari di bordo, report
 # settimanali e firme dei verbali esterni si uniscono con il bypass del
-# Responsabile.
+# Responsabile. Quando il controllo è verde, l'ultimo passo riesegue le sue
+# esecuzioni rosse sullo stesso commit (riesegui.py), per esempio quelle di
+# prima dell'approvazione, così la pull request non resta "unstable".
 name: Verifica
 
 on:
@@ -13,12 +15,12 @@ on:
     types: [submitted, dismissed]
 
 permissions:
+  actions: write          # per rieseguire le esecuzioni rosse risolte
   contents: read
   pull-requests: read
 
-concurrency:
-  group: verifica-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# Nessun gruppo di concorrenza: la riesecuzione di un'esecuzione rossa la farebbe
+# entrare nel gruppo e annullerebbe quella in corso, o un'altra riesecuzione in attesa.
 
 jobs:
   verifica:
@@ -44,3 +46,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python verifica.py
+
+      - name: Riesegui le esecuzioni rosse risolte
+        working-directory: automazioni
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python riesegui.py
