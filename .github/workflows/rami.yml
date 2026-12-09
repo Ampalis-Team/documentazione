@@ -1,0 +1,39 @@
+# Controllo obbligatorio "Nome del ramo" (Norme di Progetto, paragrafo sui
+# rami): forma tipo/nome; per docs/ nome del documento caricato con la versione
+# della issue; per feat/, fix/ e chore/ numero di una issue aperta citata nei
+# commit. I rami di Dependabot sono esclusi.
+name: Nome del ramo
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  rami:
+    name: Nome del ramo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Scarica il repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepara Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa pypdf
+        run: python -m pip install pypdf==5.9.0
+
+      - name: Controlla il nome del ramo
+        working-directory: automazioni
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python rami.py
