@@ -89,6 +89,14 @@ Quando i nuovi workflow sono su `main`, in *Settings → Rules → Rulesets*: in
 
 Lasciare disattivata *Automatically delete head branches*.
 
+## Verifica della pull request
+
+`verifica.py` controlla, su ogni pull request e a ogni revisione:
+- che l'autore della pull request sia l'autore della riga nuova del registro e che approvino tutti i verificatori scritti nella riga e nessun altro;
+- che un verbale abbia almeno la versione 1.0.0, cioè l'approvazione per il rilascio del Responsabile;
+- che dopo ogni approvazione sia arrivato al più il commit di approvazione per il rilascio del Responsabile in carica (messaggio `Approvato per il rilascio ...`, autore il Responsabile dello sprint del giorno del commit, letto da `ruoli.toml`): ogni altro commit, comprese le unioni di `main` nel ramo, richiede una nuova approvazione. Il ruleset non annulla le approvazioni con i nuovi commit (*Dismiss stale pull request approvals* spento), perché annullerebbe quella del verificatore al commit del Responsabile: questo controllo ne prende il posto. Vale anche per le pull request senza registro, come quelle delle automazioni;
+- che ogni file aggiunto o modificato stia nella cartella del suo tipo (Norme di Progetto, tabella delle cartelle dei documenti): i PDF solo in `documentazione-esterna/`, `documentazione-interna/` e `template/`; verbali, diari di bordo e report settimanali nelle loro sottocartelle; i documenti senza data nella cartella dell'elenco `CARTELLE_DOCUMENTI`; i modelli direttamente in `template/`, con il nome `template-<documento>.pdf`; nelle cartelle dei documenti solo PDF. Un documento nuovo senza data entra prima nella tabella delle Norme di Progetto e poi in `CARTELLE_DOCUMENTI`, con una pull request di tipo `chore`.
+
 ## Avvisi delle esecuzioni programmate
 
 GitHub avvisa di un errore in un workflow programmato solo chi ha modificato per ultimo l'orario (`cron`) nel file. A ogni cambio di ruolo il nuovo Amministratore modifica una riga dell'orario in `scadenze.yml` e `ricorrenti.yml`, per esempio spostando i minuti di uno (da `3 7 * * *` a `4 7 * * *`), con una pull request come le altre. Il consuntivo non ha orario: gli errori li vede chi lo avvia, e a tutti arrivano con la issue di avviso.
@@ -114,4 +122,5 @@ ADESSO="2026-12-09 17:05" PROVA=1 GITHUB_TOKEN=... python3 ricorrenti.py   # il 
 python3 consegna.py                                                         # documenti da approvare
 python3 leggibilita.py ../documentazione-interna/norme-di-progetto.pdf
 python3 ../vista-web/genera.py --controlla
+GITHUB_TOKEN=... python3 verifica.py NUMERO                                 # su una pull request
 ```
