@@ -94,6 +94,14 @@ In entrambi la lista delle eccezioni (*Bypass list*) ha solo il Responsabile in 
 
 Lasciare disattivata *Automatically delete head branches*: i rami di lavoro li cancella il Responsabile subito dopo l'unione, dalla pagina della pull request (*Delete branch*), perché il ruleset vieta la cancellazione agli altri componenti.
 
+### 7. Repository del codice
+
+Le issue del codice stanno nel repository del codice e nella stessa Project Board (Norme di Progetto, paragrafo sul PoC e sul repository del codice). Le automazioni restano qui:
+
+- *Consuntivo delle ore* legge le issue di tutti i repository della Project Board. Le distingue per repository e numero, perché i numeri si ripetono tra un repository e l'altro, e nel riepilogo e nella issue di avviso cita quelle degli altri repository con il nome completo (`Ampalis-Team/nome#N`), che GitHub collega alla issue. Le issue aperte nella milestone dello sprint fermano il calcolo in qualunque repository; per questo il repository del codice ha le stesse milestone, con gli stessi nomi (`Sprint N`).
+- La GitHub App va installata anche sul repository del codice (*Settings* dell'organizzazione, *GitHub Apps*, *Configure*, *Repository access*), altrimenti il suo token non ne legge le issue.
+- *Project Board automatica*, *Scadenze* e *Issue ricorrenti* riguardano per ora solo questo repository: iterazione e colonna delle issue del codice si impostano a mano nella Project Board.
+
 ## Nome del ramo
 
 `rami.py` controlla il nome del ramo di ogni pull request (i rami `dependabot/` sono esclusi):

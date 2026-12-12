@@ -3,7 +3,10 @@
 rendiconto delle ore), dallo Sprint 2.
 
 Legge dalla Project Board le issue dello sprint e i campi Ore effettive e Ore di
-verifica; confronta le ore produttive con quelle previste (automazioni/ruoli.toml,
+verifica, in tutti i repository le cui issue stanno nella Project Board (documentazione e
+codice): le issue si distinguono per repository e numero, perché i numeri si ripetono
+tra un repository e l'altro, e nei messaggi quelle degli altri repository hanno davanti il
+nome completo del repository (per esempio Ampalis-Team/nome-del-repository#5); confronta le ore produttive con quelle previste (automazioni/ruoli.toml,
 chiave previste, dal Piano di Progetto); ricava il ruolo dal campo Ruolo (se diverso) della issue, se compilato, altrimenti
 da persona e sprint (automazioni/ruoli.toml), e le ore di riunione dai verbali del
 repository. Scrive in consuntivo/:
@@ -47,8 +50,8 @@ necessarie per il consuntivo (AAAA-MM-GG)", con la data di apertura, si apre o s
 aggiorna, e si chiude da sola alla prima esecuzione completa.
 Il consuntivo non parte da solo: si avvia a mano a sprint concluso, quando tutte le issue
 dello sprint sono chiuse tranne l'aggiornamento del Piano di Progetto, che si chiude dopo.
-Se nella milestone dello sprint restano altre issue aperte, non calcola nulla, le elenca
-e termina con un errore (con PROVA=1 le elenca e calcola lo stesso).
+Se nella milestone dello sprint restano altre issue aperte, in qualunque repository della
+Project Board, non calcola nulla, le elenca e termina con un errore (con PROVA=1 le elenca e calcola lo stesso).
 Variabili: PROJECT_TOKEN (dalla GitHub App), GITHUB_TOKEN, PROGETTO_NUMERO; SPRINT per scegliere
 lo sprint (predefinito: l'ultimo sprint finito, compreso quello che finisce oggi; il primo
 giorno di uno sprint è quindi lo sprint appena concluso).
@@ -83,7 +86,7 @@ QUERY = """query($org:String!,$n:Int!,$dopo:String){organization(login:$org){pro
   fieldValues(first:30){nodes{  ... on ProjectV2ItemFieldNumberValue{number field{... on ProjectV2Field{name}}}
   ... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}
   ... on ProjectV2ItemFieldMultiSelectValue{options{id name} field{... on ProjectV2Field{name}}}}}
-  content{... on Issue{number title state stateReason url milestone{title} assignees(first:5){nodes{login}}
+  content{... on Issue{number title state stateReason url repository{nameWithOwner} milestone{title} assignees(first:5){nodes{login}}
    subIssues(first:1){totalCount}
    timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{closer{
     ... on PullRequest{number reviews(states:APPROVED,first:10){nodes{author{login}}}}
@@ -136,8 +139,22 @@ def nomi_opzioni(valore) -> list[str]:
     return nomi
 
 
-def campi_rest(org: str, n: int) -> dict[int, dict]:
-    """Valori dei campi delle ore per numero di issue, letti con l'API REST dei progetti.
+def riferimento(repo: str, numero: int) -> str:
+    """Come si cita una issue nei messaggi: #N per il repository in cui gira il consuntivo
+    (la documentazione), owner/repository#N per gli altri, che GitHub collega alla issue
+    anche nella issue di avviso."""
+    return f"#{numero}" if repo == c.REPO else f"{repo}#{numero}"
+
+
+def repo_da_url(url: str | None) -> str | None:
+    """Nome owner/repo dall'indirizzo API di un repository (.../repos/owner/repo)."""
+    if url and "/repos/" in url:
+        return url.split("/repos/", 1)[1].strip("/")
+    return None
+
+
+def campi_rest(org: str, n: int) -> dict[tuple, dict]:
+    """Valori dei campi delle ore per repository e numero di issue, letti con l'API REST dei progetti.
     Ore effettive, Ore di verifica, Verificatori e Ruolo (se diverso) sono campi delle
     issue dell'organizzazione (issue fields) mostrati nella Project Board: l'API GraphQL
     non li restituisce tra i valori degli elementi del progetto, l'API REST sì."""
@@ -147,7 +164,7 @@ def campi_rest(org: str, n: int) -> dict[int, dict]:
     if not ids:
         return {}
     url = f"{c.API}/orgs/{org}/projectsV2/{n}/items?per_page=100&fields={','.join(ids)}"
-    valori: dict[int, dict] = {}
+    valori: dict[tuple, dict] = {}
     while url:
         req = urllib.request.Request(url, headers={
             "Authorization": f"Bearer {c._token('PROJECT_TOKEN')}",
@@ -159,9 +176,12 @@ def campi_rest(org: str, n: int) -> dict[int, dict]:
             elementi_rest = json.loads(r.read().decode() or "[]")
             link = r.headers.get("Link") or ""
         for e in elementi_rest:
-            numero = (e.get("content") or {}).get("number")
+            contenuto = e.get("content") or {}
+            numero = contenuto.get("number")
             if e.get("content_type") == "Issue" and numero is not None:
-                valori[numero] = {f.get("name"): f.get("value") for f in e.get("fields") or []}
+                repo = (repo_da_url(contenuto.get("repository_url"))
+                        or (contenuto.get("repository") or {}).get("full_name"))
+                valori[(repo, numero)] = {f.get("name"): f.get("value") for f in e.get("fields") or []}
         prossima = re.search(r'<([^>]+)>;\s*rel="next"', link)
         url = prossima.group(1) if prossima else None
     return valori
@@ -202,7 +222,9 @@ def elementi() -> list[dict]:
             closer = (chiusura[0].get("closer") or {}) if chiusura else {}
             riferimenti = (issue.get("riferimenti") or {}).get("nodes", [])
             verificatori, pull_request, modo = verifica_della_chiusura(closer, riferimenti)
+            repo = (issue.get("repository") or {}).get("nameWithOwner") or c.REPO
             tutti.append({
+                "repo": repo, "rif": riferimento(repo, issue["number"]),
                 "numero": issue["number"], "titolo": issue["title"], "stato": issue["state"],
                 "senza_ore": issue.get("stateReason") == "NOT_PLANNED"
                              or bool((issue.get("subIssues") or {}).get("totalCount")),
@@ -221,8 +243,8 @@ def elementi() -> list[dict]:
             break
         dopo = dati["pageInfo"]["endCursor"]
     valori = campi_rest(org, n)
-    for voce in tutti:
-        unisci_campi(voce, valori.get(voce["numero"]))
+    for voce in tutti:              # repository e numero; senza repository solo se l'API non lo dà
+        unisci_campi(voce, valori.get((voce["repo"], voce["numero"])) or valori.get((None, voce["numero"])))
     return tutti
 
 
@@ -371,7 +393,7 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
         ruolo_forzato = "Re" if v["titolo"].startswith(TITOLO_PIANO) else None
         if not v["assegnatari"] and not stesura:
             if v["stato"] == "CLOSED" and not v["senza_ore"]:
-                problemi.append(f"#{v['numero']}: nessun assegnatario")
+                problemi.append(f"{v['rif']}: nessun assegnatario")
             continue
         nomi = []
         for utente in v["assegnatari"]:
@@ -379,25 +401,25 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
             if nome:
                 nomi.append(nome)
             else:
-                problemi.append(f"#{v['numero']}: {utente} non è in automazioni/ruoli.toml")
+                problemi.append(f"{v['rif']}: {utente} non è in automazioni/ruoli.toml")
         if not nomi and not stesura:
             continue
         ruolo_scelto = SIGLE.get(v.get("ruolo") or "")
         if v.get("ruolo") and not ruolo_scelto:
-            problemi.append(f"#{v['numero']}: il campo {CAMPO_RUOLO} vale {v['ruolo']}, che non è un ruolo")
+            problemi.append(f"{v['rif']}: il campo {CAMPO_RUOLO} vale {v['ruolo']}, che non è un ruolo")
         if v["stato"] != "CLOSED":
             continue
         if stesura:
             if v["effettive"]:
-                NOTE.append(f"#{v['numero']}: Ore effettive {v['effettive']:g} non contate, perché la stesura "
+                NOTE.append(f"{v['rif']}: Ore effettive {v['effettive']:g} non contate, perché la stesura "
                             "dei verbali va nel foglio, colonna Verbali")
         elif v["effettive"] is None:
             if not v["senza_ore"]:
                 chi = " ".join(f"@{u}" for u in v["assegnatari"])
-                problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore effettive ({chi})")
+                problemi.append(f"{v['rif']} *{v['titolo']}*: mancano le Ore effettive ({chi})")
         else:
             if len(nomi) > 1:           # eccezione: le ore scritte contano per ciascun assegnatario
-                NOTE.append(f"#{v['numero']}: {len(nomi)} assegnatari ({', '.join(nomi)}), "
+                NOTE.append(f"{v['rif']}: {len(nomi)} assegnatari ({', '.join(nomi)}), "
                             f"Ore effettive {v['effettive']}, contate per ciascuno")
             for nome in nomi:
                 ruolo = ruolo_forzato or ruolo_scelto or sprint["ruoli"][nome]
@@ -406,34 +428,34 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
             validi = []
             for verificatore in v["verificatori_campo"]:
                 if verificatore not in sprint["ruoli"]:
-                    problemi.append(f"#{v['numero']}: Verificatori contiene {verificatore}, che non è in automazioni/ruoli.toml")
+                    problemi.append(f"{v['rif']}: Verificatori contiene {verificatore}, che non è in automazioni/ruoli.toml")
                 else:
                     validi.append(verificatore)
             if v["verifica"] is None:
                 if not v["senza_ore"] and validi:
-                    problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore di verifica ({', '.join(validi)})")
+                    problemi.append(f"{v['rif']} *{v['titolo']}*: mancano le Ore di verifica ({', '.join(validi)})")
             else:
                 for verificatore in validi:
                     aggiungi(verificatore, VERIFICA, v["verifica"] / len(validi))
         elif v["verificatori"]:
             if v.get("modo") in ("commit", "riferimento") and v["verifica"] is not None:
-                NOTE.append(f"#{v['numero']}: chiusa da un commit, Ore di verifica di chi ha approvato "
+                NOTE.append(f"{v['rif']}: chiusa da un commit, Ore di verifica di chi ha approvato "
                             f"la pull request #{v['pull_request']}")
             if v["verifica"] is None:
                 if not v["senza_ore"]:
                     chi = " ".join(f"@{u}" for u in v["verificatori"])
-                    problemi.append(f"#{v['numero']} *{v['titolo']}*: mancano le Ore di verifica ({chi})")
+                    problemi.append(f"{v['rif']} *{v['titolo']}*: mancano le Ore di verifica ({chi})")
             else:
                 for u in v["verificatori"]:
                     vn = c.nome_di(ruoli, u)
                     if vn:
                         aggiungi(vn, VERIFICA, v["verifica"] / len(v["verificatori"]))
                     else:
-                        problemi.append(f"#{v['numero']}: {u} ha approvato la pull request ma non è "
+                        problemi.append(f"{v['rif']}: {u} ha approvato la pull request ma non è "
                                         "in automazioni/ruoli.toml")
         elif v["verifica"]:                      # ore di verifica senza nessun verificatore: dato mancante
             chi = " ".join(f"@{u}" for u in v["assegnatari"])
-            problemi.append(f"#{v['numero']} *{v['titolo']}*: Ore di verifica {v['verifica']:g} senza verificatore "
+            problemi.append(f"{v['rif']} *{v['titolo']}*: Ore di verifica {v['verifica']:g} senza verificatore "
                             f"(nessuna approvazione trovata): scegliere chi ha verificato nel campo Verificatori ({chi})")
     return tot, problemi
 
@@ -512,15 +534,21 @@ def sprint_concluso(ruoli: dict, oggi: dt.date) -> dict | None:
     return max(finiti, key=lambda s: c.data(s["fine"]), default=None)
 
 
-def issue_aperte(sprint: dict) -> list[dict]:
+def issue_aperte(sprint: dict, voci: list[dict]) -> list[tuple[str, str]]:
     """Issue ancora aperte nella milestone dello sprint, tranne l'aggiornamento del Piano di
-    Progetto, che si chiude dopo il consuntivo."""
+    Progetto, che si chiude dopo il consuntivo: quelle della Project Board, di qualunque
+    repository (documentazione e codice), più quelle del repository della documentazione
+    che non fossero ancora nella Project Board. Restituisce riferimento e titolo."""
+    titolo = f"Sprint {sprint['numero']}"
+    aperte = {(v["repo"], v["numero"]): (v["rif"], v["titolo"]) for v in voci
+              if v["stato"] == "OPEN" and v["milestone"] == titolo and not v["titolo"].startswith(TITOLO_PIANO)}
     numero = next((m["number"] for m in c.pagine(f"/repos/{c.REPO}/milestones?state=all")
-                   if m["title"] == f"Sprint {sprint['numero']}"), None)
-    if numero is None:
-        return []
-    return [i for i in c.pagine(f"/repos/{c.REPO}/issues?state=open&milestone={numero}")
-            if "pull_request" not in i and not i["title"].startswith(TITOLO_PIANO)]
+                   if m["title"] == titolo), None)
+    if numero is not None:
+        for i in c.pagine(f"/repos/{c.REPO}/issues?state=open&milestone={numero}"):
+            if "pull_request" not in i and not i["title"].startswith(TITOLO_PIANO):
+                aperte.setdefault((c.REPO, i["number"]), (riferimento(c.REPO, i["number"]), i["title"]))
+    return [aperte[k] for k in sorted(aperte, key=lambda k: (k[0] != c.REPO, k[0], k[1]))]
 
 
 def principale() -> int:
@@ -537,18 +565,19 @@ def principale() -> int:
     if not sprint:
         c.riepilogo("Nessuno sprint da consuntivare.")
         return 0
-    aperte = issue_aperte(sprint)
+    voci = elementi()
+    aperte = issue_aperte(sprint, voci)
     if aperte:
         testo = (f"### Consuntivo dello Sprint {sprint['numero']}: issue ancora aperte\n\n"
                  "Il consuntivo si avvia quando tutte le issue dello sprint sono chiuse, tranne "
                  "l'aggiornamento del Piano di Progetto. Sono ancora aperte:\n"
-                 + "\n".join(f"- #{i['number']} *{i['title']}*" for i in aperte))
+                 + "\n".join(f"- {rif} *{titolo}*" for rif, titolo in aperte))
         if not os.environ.get("PROVA"):
             c.riepilogo(testo + "\n\nConsuntivo non calcolato: va riavviato quando sono chiuse.")
             c.errore(f"Sprint {sprint['numero']}: {len(aperte)} issue ancora aperte, consuntivo non calcolato")
             return 1
         c.riepilogo(testo + "\n\nPROVA: il consuntivo si calcola lo stesso.")
-    tot, problemi = calcola(ruoli, sprint, elementi())
+    tot, problemi = calcola(ruoli, sprint, voci)
     riunioni, verbali = ore_riunioni(ruoli, sprint)
     foglio, problemi_foglio = ore_foglio(ruoli, sprint)
     righe = scrivi(ruoli, sprint, tot, riunioni, foglio)
