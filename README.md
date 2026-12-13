@@ -1,45 +1,47 @@
-# Ampalis Team
+# M31-GVSPV
 
-Documentazione di progetto di Ampalis Team (Gruppo 2), per il corso di Ingegneria del Software dell'Università degli Studi di Padova, a.a. 2026/2027.
+Vehicle management and after-sales services platform (capitolato C4, proposed by M31 S.r.l.), developed by Ampalis Team for the Software Engineering course of the University of Padua, academic year 2026/2027.
 
-**Vista web:** https://ampalis-team.github.io/documentazione/
+The project documentation, with the rules of this repository (Norme di Progetto), is published at https://ampalis-team.github.io/documentazione/.
 
-La vista web raccoglie i documenti pubblicati divisi per consegna, con la *Lettera di Presentazione* di ogni consegna in evidenza in cima.
+## Conventions
 
-## Struttura
+- Code, names, comments and commit messages are in English; issues and documents are in Italian.
+- Commit messages follow Conventional Commits: `type(scope): description`, with the issue on the last line (`Refs #N`).
+- Every change starts from an updated `main` on a `type/name-N` branch and returns to `main` through a pull request approved by two reviewers.
 
-```
-documentazione/
-├── documentazione-esterna/   # documenti per committente e proponente
-│   ├── verbali-esterni/
-│   └── diari-di-bordo/
-├── documentazione-interna/   # documenti a uso del gruppo
-│   └── verbali-interni/
-├── template/                 # modelli dei documenti
-├── logo/                     # logo del gruppo
-├── vista-web/                # generatore della vista web, testi della pagina e consegne
-└── .github/workflows/        # pubblicazione della vista web
-```
+## PoC structure
 
-Il repository contiene solo i PDF dei documenti verificati; le versioni X.0.0 sono quelle approvate per il rilascio dal Responsabile. Le bozze restano nel repository privato del gruppo. Le regole di lavoro, versionamento compreso, sono nelle *Norme di Progetto*.
+The Proof of Concept shows that the chosen technologies work together on the four flows approved by M31 S.r.l. on 2026-12-09. Its code is throwaway: it has no tests and is not the base of the MVP.
 
-## Vista web
+### Services
 
-La pagina si rigenera a ogni modifica di `main` a partire dai PDF presenti: un documento compare quando il suo PDF è su `main`, cioè dopo l'unione della pull request. Non c'è un elenco dei documenti da aggiornare:
+| Folder | Technology | Responsibility | Database |
+| --- | --- | --- | --- |
+| `services/identity` | Nest.js | Users, organizations (the manufacturer and its dealers) and roles; login with JWT; invitations of dealer administrators and owners | `identity` |
+| `services/catalog` | Nest.js | Models, variants and trims, with their signal profiles | `catalog` |
+| `services/vehicles` | Nest.js | Vehicles, their assignment to dealers, sales and owners; latest telemetry of each vehicle | `vehicles` |
+| `services/appointments` | Nest.js | Availability slots and appointments | `appointments` |
+| `services/recalls` | Nest.js | Recall campaigns and the vehicles they involve | `recalls` |
+| `services/notifications` | Node.js | Notifications created from events, with simulated emails | `notifications` |
+| `simulator` | Go | Telemetry of the vehicles, in the format agreed with M31 S.r.l. | none |
 
-- tipo e uso si ricavano dalla cartella e dal nome del file; verbali, diari di bordo e Lettera di Presentazione hanno la data in testa al nome (`20261104_verbale-interno.pdf`);
-- la versione si legge dalla copertina del PDF, il titolo dei documenti dai metadati del PDF e, per i verbali esterni, l'azienda dai destinatari in copertina;
-- verbali, diari e Lettera compaiono nella prima consegna con data uguale o successiva alla loro; un documento compare nella consegna della sua ultima approvazione per il rilascio, letta nel registro delle modifiche, oppure, se non è mai stato approvato, nella prima consegna dopo la data in copertina.
+Nginx (`infra/nginx`) is the single entry point: `/api/<service>/` goes to that service. Each service publishes its API description with OpenAPI.
 
-`vista-web/documenti.toml` contiene solo i testi della pagina e le consegne, e si modifica solo quando cambiano. La pubblicazione non fa commit.
+### Communication
 
-Su ogni pull request un controllo automatico segnala i nomi di file fuori regola, i documenti senza versione in copertina o con copertina e registro diversi, una versione X.0.0 senza la riga di approvazione per il rilascio, più di una Lettera di Presentazione per consegna e i PDF già su `main` modificati senza una versione più alta. La pull request si unisce solo con il controllo superato.
+- Synchronous: REST with JSON, when a service needs an answer at once. For example, `appointments` asks `vehicles` whether the vehicle belongs to the owner, and `recalls` asks `vehicles` for the vehicles that match a campaign.
+- Asynchronous: events on NATS JetStream, when other services react later. Streams: `EVENTS` for domain events and `TELEMETRY`, with a short retention, for telemetry.
 
-Prova in locale, dalla radice del repository (servono Python 3.11 o successivo e `python3 -m pip install pypdf`):
+| Subject | Published by | Consumed by |
+| --- | --- | --- |
+| `dealer.invited` | `identity` | `notifications` |
+| `vehicle.sold` | `vehicles` | `identity`, which creates the owner account |
+| `owner.invited` | `identity` | `notifications` |
+| `appointment.confirmed`, `appointment.completed` | `appointments` | `notifications` |
+| `campaign.activated` | `recalls` | `notifications` |
+| `telemetry.<vin>` | `simulator` | `vehicles` |
 
-```
-python3 vista-web/genera.py --controlla --base origin/main
-python3 vista-web/genera.py
-```
+### Names
 
-La pagina generata è in `_site/index.html`.
+Domain names in the code are the English terms of the Glossario, part Dominio del prodotto, for example `Manufacturer`, `Dealer`, `Vehicle`, `Variant`, `Trim`, `Appointment`, `AvailabilitySlot` and `RecallCampaign`, written with the conventions of each language.
