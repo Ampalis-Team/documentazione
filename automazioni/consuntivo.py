@@ -93,7 +93,7 @@ QUERY = """query($org:String!,$n:Int!,$dopo:String){organization(login:$org){pro
     ... on Commit{oid associatedPullRequests(first:5){nodes{number merged
      reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}
    riferimenti:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],last:20){nodes{... on CrossReferencedEvent{
-    source{... on PullRequest{number merged reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}"""
+    source{... on PullRequest{number merged reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}}"""
 
 
 def approvatori(pull_request: dict | None) -> list[str]:
@@ -439,7 +439,8 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
                     aggiungi(verificatore, VERIFICA, v["verifica"] / len(validi))
         elif v["verificatori"]:
             if v.get("modo") in ("commit", "riferimento") and v["verifica"] is not None:
-                NOTE.append(f"{v['rif']}: chiusa da un commit, Ore di verifica di chi ha approvato "
+                come = "chiusa da un commit" if v["modo"] == "commit" else "chiusa senza la sua pull request"
+                NOTE.append(f"{v['rif']}: {come}, Ore di verifica di chi ha approvato "
                             f"la pull request #{v['pull_request']}")
             if v["verifica"] is None:
                 if not v["senza_ore"]:
