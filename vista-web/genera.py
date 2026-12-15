@@ -145,9 +145,16 @@ def consegna_dopo(consegne: list[dict], data: str) -> dict | None:
 
 # Lettura dei PDF
 def leggi_pdf(sorgente: Path | bytes) -> tuple[list[str], str]:
-    """Testo delle prime pagine, con gli spazi normalizzati, e titolo nei metadati."""
+    """Testo delle prime pagine, con gli spazi normalizzati, e titolo nei metadati.
+
+    Legge almeno le prime 4 pagine e, se il registro delle modifiche continua, prosegue fino
+    alla pagina dell'indice, che viene dopo il registro, e comunque non oltre la pagina 12."""
     lettore = PdfReader(io.BytesIO(sorgente) if isinstance(sorgente, bytes) else sorgente)
-    pagine = [" ".join((p.extract_text() or "").split()) for p in lettore.pages[:4]]
+    pagine = []
+    for numero, pagina in enumerate(lettore.pages[:12]):
+        pagine.append(" ".join((pagina.extract_text() or "").split()))
+        if numero >= 3 and (REGISTRO not in " ".join(pagine) or "Indice" in pagine[-1]):
+            break
     titolo = ""
     if lettore.metadata and lettore.metadata.title:
         titolo = " ".join(str(lettore.metadata.title).split())
