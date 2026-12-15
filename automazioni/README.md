@@ -99,8 +99,35 @@ Lasciare disattivata *Automatically delete head branches*: i rami di lavoro li c
 Le issue del codice stanno nel repository del codice e nella stessa Project Board (Norme di Progetto, paragrafo sul PoC e sul repository del codice). Le automazioni restano qui:
 
 - *Consuntivo delle ore* legge le issue di tutti i repository della Project Board. Le distingue per repository e numero, perché i numeri si ripetono tra un repository e l'altro, e nel riepilogo e nella issue di avviso cita quelle degli altri repository con il nome completo (`Ampalis-Team/nome#N`), che GitHub collega alla issue. Le issue aperte nella milestone dello sprint fermano il calcolo in qualunque repository; per questo il repository del codice ha le stesse milestone, con gli stessi nomi (`Sprint N`).
-- La GitHub App va installata anche sul repository del codice (*Settings* dell'organizzazione, *GitHub Apps*, *Configure*, *Repository access*), altrimenti il suo token non ne legge le issue.
-- *Project Board automatica*, *Scadenze* e *Issue ricorrenti* riguardano per ora solo questo repository: iterazione e colonna delle issue del codice si impostano a mano nella Project Board.
+- *Project Board automatica* si richiama dal repository del codice con un workflow breve, `.github/workflows/project-board-automatica.yml`:
+
+```yaml
+name: Project Board automatica
+
+on:
+  issues:
+    types: [opened, closed]
+  pull_request:
+    types: [opened, reopened]
+  push:
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  project:
+    uses: Ampalis-Team/documentazione/.github/workflows/project-board-automatica.yml@main
+    with:
+      app-client-id: ${{ vars.APP_CLIENT_ID }}
+      progetto-numero: ${{ vars.PROGETTO_NUMERO }}
+    secrets:
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+```
+
+  Il workflow di questo repository scarica gli script da `main` della documentazione e lavora sul repository che lo richiama: aggiunge issue e pull request alla Project Board, le mette nell'iterazione in corso e sposta in *In corso* le issue citate con `Refs #N` nei commit.
+- La GitHub App va installata anche sul repository del codice (*Settings* dell'organizzazione, *GitHub Apps*, *Configure*, *Repository access*), altrimenti il suo token non ne legge le issue. `APP_CLIENT_ID`, `PROGETTO_NUMERO` e `APP_PRIVATE_KEY` conviene definirli a livello di organizzazione, così valgono per entrambi i repository; se il piano dell'organizzazione non li rende disponibili al repository del codice, si copiano nelle sue impostazioni.
+- *Scadenze* e *Issue ricorrenti* riguardano per ora solo questo repository.
 
 ## Nome del ramo
 
