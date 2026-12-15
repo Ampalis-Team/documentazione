@@ -10,6 +10,9 @@
 # Gli aggiornamenti di versione di Dependabot non hanno issue né ore, quindi non
 # serve spostarli tra le iterazioni e le colonne; nella Project Board li aggiunge
 # comunque l'automazione compresa Auto-add to project.
+# Lo stesso workflow serve al repository del codice, che lo richiama con
+# workflow_call (automazioni/README.md, paragrafo sul repository del codice):
+# gli script restano solo qui e lavorano sul repository che lo richiama.
 name: Project Board automatica
 
 on:
@@ -18,6 +21,17 @@ on:
   pull_request:
     types: [opened, reopened]
   push:
+  workflow_call:
+    inputs:
+      app-client-id:
+        type: string
+        required: false
+      progetto-numero:
+        type: string
+        required: false
+    secrets:
+      APP_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -31,7 +45,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Scarica il repository
+        if: github.repository == 'Ampalis-Team/documentazione'
         uses: actions/checkout@v7
+
+      - name: Scarica le automazioni della documentazione
+        if: github.repository != 'Ampalis-Team/documentazione'
+        uses: actions/checkout@v7
+        with:
+          repository: Ampalis-Team/documentazione
+          ref: main
+          sparse-checkout: automazioni
 
       - name: Prepara Python
         uses: actions/setup-python@v7
@@ -40,10 +63,10 @@ jobs:
 
       - name: Ottieni il token della GitHub App
         id: token-app
-        if: vars.APP_CLIENT_ID != ''
+        if: (inputs.app-client-id || vars.APP_CLIENT_ID) != ''
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
+          client-id: ${{ inputs.app-client-id || vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
 
@@ -52,5 +75,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PROJECT_TOKEN: ${{ steps.token-app.outputs.token }}
-          PROGETTO_NUMERO: ${{ vars.PROGETTO_NUMERO }}
+          PROGETTO_NUMERO: ${{ inputs.progetto-numero || vars.PROGETTO_NUMERO }}
         run: python project_board.py
