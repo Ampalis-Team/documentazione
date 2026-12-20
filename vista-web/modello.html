@@ -58,6 +58,13 @@
   .testata h1 { margin: 0; font-size: 1.9rem; line-height: 1.2; letter-spacing: -.01em; }
   .testata p { margin: 4px 0 0; color: var(--testo-tenue); }
   .testata .capitolato { color: var(--testo); font-weight: 500; }
+  /* Collegamento al Glossario web, in alto a destra; sul telefono a tutta larghezza sotto il nome */
+  .pulsanti { margin-left: auto; flex: none; }
+  .pulsante {
+    display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid var(--accento);
+    border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; background: var(--superficie);
+  }
+  .pulsante:hover { background: var(--accento); color: var(--superficie); }
 
   .griglia { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; padding-top: 32px; padding-bottom: 48px; align-items: start; }
   @media (max-width: 880px) { .griglia { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
@@ -95,6 +102,10 @@
   .doc-data, .doc-meta { flex: none; color: var(--testo-tenue); font-size: .9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .doc-titolo { flex: 1 1 auto; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
   .doc-freccia { flex: none; color: var(--accento); }
+  .documenti li.con-web { display: flex; align-items: center; gap: 8px; }
+  .documenti li.con-web > a:first-child { flex: 1 1 auto; min-width: 0; }
+  .documenti a.versione-web { flex: none; display: inline; padding: 4px; font-size: .85rem; font-weight: 600; white-space: nowrap; color: var(--accento); }
+  .documenti a.versione-web:hover { text-decoration: underline; }
 
   .gruppo { background: var(--superficie); border: 1px solid var(--bordo); border-radius: var(--raggio); padding: 18px; box-shadow: var(--ombra); }
   .gruppo h2 { margin: 0 0 8px; font-size: 1.15rem; }
@@ -109,7 +120,10 @@
   footer .contenitore { padding-top: 16px; padding-bottom: 24px; }
 
   @media (max-width: 520px) {
-    .testata .contenitore { gap: 14px; }
+    .testata .contenitore { gap: 14px; flex-wrap: wrap; }
+    .testata .titoli { flex: 1 1 0; min-width: 0; }
+    .pulsanti { margin-left: 0; flex: 1 0 100%; }
+    .pulsante { width: 100%; justify-content: center; }
     .logo { width: 64px; height: 64px; }
     .testata h1 { font-size: 1.5rem; }
   }
@@ -121,11 +135,12 @@
 <header class="testata">
   <div class="contenitore">
     <div class="logo"><img src="$logo" alt="Logo di $nome" width="84" height="84"></div>
-    <div>
+    <div class="titoli">
       <h1>$nome</h1>
       <p>$gruppo · $corso</p>
       <p class="capitolato">$sottotitolo</p>
     </div>
+    $glossario_web
   </div>
 </header>
 
