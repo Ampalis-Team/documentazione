@@ -24,6 +24,10 @@ on:
       sprint:
         description: "Numero dello sprint (vuoto: l'ultimo concluso)"
         required: false
+      prova:
+        description: "Prova: calcola anche con issue aperte e non apre né chiude le issue di avviso"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -63,6 +67,7 @@ jobs:
           PROGETTO_NUMERO: ${{ vars.PROGETTO_NUMERO }}
           FOGLIO_ORE_CSV: ${{ vars.FOGLIO_ORE_CSV }}
           SPRINT: ${{ inputs.sprint }}
+          PROVA: ${{ inputs.prova && '1' || '' }}
         run: python consuntivo.py
 
       - name: Salva il consuntivo
