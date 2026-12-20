@@ -21,7 +21,23 @@ ricavare.
 Ore effettive: dell'assegnatario della issue. Di norma una issue con ore ha un solo
 assegnatario e un lavoro di più componenti si divide in sotto-issue; se per eccezione
 gli assegnatari sono più di uno, le Ore effettive scritte contano per ciascuno di loro,
-ognuno con il proprio ruolo, e il riepilogo lo segnala senza errore. Ore di verifica: dei componenti scelti nel campo Verificatori,
+ognuno con il proprio ruolo, e il riepilogo lo segnala senza errore.
+
+Ore di verifica (Norme di Progetto 1.9.0, VI13-D16): ogni verificatore scrive la durata di
+ogni sua revisione, Request changes o Approve, nel testo della revisione, in una forma
+comune con un'unità di tempo o la parola ore (0,5 h, 45 min, 1h30, mezz'ora, oppure la
+riga Ore di verifica: 0,5; virgola e punto valgono uguale). Il consuntivo legge le
+revisioni e i commenti dei verificatori nelle pull request unite che chiudono la issue
+(se la issue l'ha chiusa un commit, quella che lo contiene; se è chiusa a mano, quelle
+unite che la citano), oppure i commenti con l'esito nella issue stessa se non ha pull
+request, e somma le durate per verificatore: ogni pull request si conta una sola volta,
+anche se cita più issue. Una revisione con esito senza durata, con più durate o con una
+durata oltre otto ore è un dato mancante, segnalato con il collegamento alla revisione,
+a meno che lo stesso verificatore abbia scritto la durata in un suo commento nella pull
+request; un commento o una revisione Comment senza durata non conta. Solo per le issue
+verificate prima di questa regola, senza nessuna durata nelle revisioni, valgono ancora i
+campi Ore di verifica e Verificatori, mai sommati alle durate delle revisioni.
+Campi (regola precedente): Ore di verifica dei componenti scelti nel campo Verificatori,
 se compilato (verifica divisa in parti uguali); altrimenti dei componenti che hanno
 approvato la pull request che ha chiuso la issue, divise in parti uguali se sono
 più di uno. Se la issue è stata chiusa da un commit (con Closes #N nel messaggio) e
@@ -81,25 +97,30 @@ RE_ORA = re.compile(r"\bOra (\d{1,2})[:.](\d{2}) ?[–-] ?(\d{1,2})[:.](\d{2})")
 FINE_PARTECIPANTI = ("Assenti", "Responsabile", "Redattore", "Partecipanti", "Conferma", "Ordine del giorno")
 RE_ORARIO = re.compile(r"(\d{1,2})[:.](\d{2})")
 
+# Per ogni pull request servono autore, revisioni (tutti gli esiti, con il testo) e commenti:
+# le ore di verifica si leggono lì (VI13-D16)
 QUERY = """query($org:String!,$n:Int!,$dopo:String){organization(login:$org){projectV2(number:$n){
- items(first:100,after:$dopo){pageInfo{hasNextPage endCursor} nodes{
+ items(first:50,after:$dopo){pageInfo{hasNextPage endCursor} nodes{
   fieldValues(first:30){nodes{  ... on ProjectV2ItemFieldNumberValue{number field{... on ProjectV2Field{name}}}
   ... on ProjectV2ItemFieldSingleSelectValue{name field{... on ProjectV2SingleSelectField{name}}}
   ... on ProjectV2ItemFieldMultiSelectValue{options{id name} field{... on ProjectV2Field{name}}}}}
   content{... on Issue{number title state stateReason url repository{nameWithOwner} milestone{title} assignees(first:5){nodes{login}}
    subIssues(first:1){totalCount}
+   commenti:comments(first:50){nodes{url body author{login}}}
    timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{closer{
-    ... on PullRequest{number reviews(states:APPROVED,first:10){nodes{author{login}}}}
-    ... on Commit{oid associatedPullRequests(first:5){nodes{number merged
-     reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}
+    ... on PullRequest{...PR}
+    ... on Commit{oid associatedPullRequests(first:5){nodes{...PR}}}}}}}
    riferimenti:timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],last:20){nodes{... on CrossReferencedEvent{
-    source{... on PullRequest{number merged reviews(states:APPROVED,first:10){nodes{author{login}}}}}}}}}}}}}}}"""
+    source{... on PullRequest{...PR}}}}}}}}}}}}
+fragment PR on PullRequest{number merged url repository{nameWithOwner} author{login}
+ reviews(first:30){nodes{state url body author{login}}}
+ comments(first:30){nodes{url body author{login}}}}"""
 
 
 def approvatori(pull_request: dict | None) -> list[str]:
     """Utenti che hanno approvato una pull request (nodo GraphQL)."""
     return sorted({r["author"]["login"] for r in ((pull_request or {}).get("reviews") or {}).get("nodes", [])
-                   if r and r.get("author")})
+                   if r and r.get("author") and r.get("state", "APPROVED") == "APPROVED"})
 
 
 def verifica_della_chiusura(closer: dict, riferimenti: list[dict]) -> tuple[list[str], int | None, str]:
@@ -120,6 +141,122 @@ def verifica_della_chiusura(closer: dict, riferimenti: list[dict]) -> tuple[list
         if chi:
             return chi, pr.get("number"), modo
     return [], None, ""
+
+
+def pull_request_della_verifica(closer: dict, riferimenti: list[dict]) -> tuple[list[dict], bool]:
+    """Pull request unite in cui leggere le ore di verifica di una issue, e se la chiudono
+    direttamente: la pull request che l'ha chiusa; se l'ha chiusa un commit, le pull request
+    unite che lo contengono; altrimenti (commit fuori da pull request o chiusura a mano) le
+    pull request unite che citano la issue."""
+    if "reviews" in closer:
+        return ([closer] if closer.get("merged", True) else []), True
+    dirette = [pr for pr in (closer.get("associatedPullRequests") or {}).get("nodes", []) if pr and pr.get("merged")]
+    if dirette:
+        return dirette, True
+    citanti = [r["source"] for r in riferimenti if r and (r.get("source") or {}).get("merged")]
+    return citanti, False
+
+
+# Durate della verifica scritte nel testo di revisioni e commenti, dalla forma più lunga
+_N = r"\d+(?:[.,]\d+)?"
+RE_DURATA = re.compile(
+    rf"\bore\s+di\s+verifica\s*[:=]?\s*(?P<campo>{_N})(?![\d.,])(?!\s*(?:h|hr|ore|ora|min)\b)"     # Ore di verifica: 0,5
+    rf"|(?P<oh>{_N})\s*(?:h|ore|ora)\s*(?:e\s*)?(?P<om>\d{{1,2}})\s*(?:min|minuti|m|')(?![a-z])"  # 1 ora e 30 min
+    rf"|(?P<hh>\d+)\s*h\s*(?P<hm>\d{{2}})(?!\d)"                                         # 1h30
+    rf"|(?P<ore>{_N})\s*(?:h|hr|hrs|ore|ora|hours?)(?![a-z])"                            # 0,5 h, 2 ore
+    rf"|(?P<min>{_N})\s*(?:min|mins|minuti|minuto)(?![a-z])"                             # 45 min
+    r"|\b(?P<parole>mezz'?ora|mezza\s+ora|un\s+quarto\s+d'?ora|tre\s+quarti\s+d'?ora|un'?ora)\b",
+    re.IGNORECASE)
+PAROLE_DURATA = {"mezz'ora": .5, "mezzora": .5, "mezza ora": .5, "un quarto d'ora": .25, "un quarto dora": .25,
+                 "tre quarti d'ora": .75, "tre quarti dora": .75, "un'ora": 1.0, "unora": 1.0}
+DURATA_MASSIMA = 8          # ore: oltre, la durata non è plausibile
+
+
+def durate(testo: str | None) -> list[float]:
+    """Durate, in ore, scritte in un testo. Un numero senza unità non conta."""
+    numero = lambda x: float(x.replace(",", "."))
+    trovate = []
+    for m in RE_DURATA.finditer((testo or "").replace("\u2019", "'")):
+        g = m.groupdict()
+        if g["campo"]:
+            trovate.append(numero(g["campo"]))
+        elif g["oh"]:
+            trovate.append(numero(g["oh"]) + int(g["om"]) / 60)
+        elif g["hh"]:
+            trovate.append(int(g["hh"]) + int(g["hm"]) / 60)
+        elif g["ore"]:
+            trovate.append(numero(g["ore"]))
+        elif g["min"]:
+            trovate.append(numero(g["min"]) / 60)
+        else:
+            trovate.append(PAROLE_DURATA[re.sub(r"\s+", " ", g["parole"].lower())])
+    return [round(d, 2) for d in trovate]
+
+
+def chiave_pr(pr: dict) -> tuple[str, int]:
+    return ((pr.get("repository") or {}).get("nameWithOwner") or c.REPO, pr.get("number"))
+
+
+def ore_dalle_revisioni(pr: dict) -> tuple[list[tuple[str, float]], list[str]]:
+    """Ore di verifica scritte in una pull request: coppie (utente, ore) e problemi. Contano le
+    revisioni e i commenti di chi ha fatto almeno una revisione, tranne l'autore e i bot."""
+    autore = ((pr.get("author") or {}).get("login") or "").lower()
+    revisioni = [r for r in (pr.get("reviews") or {}).get("nodes", []) if r and r.get("author")]
+    revisori = {r["author"]["login"] for r in revisioni
+                if r["author"]["login"].lower() != autore and not r["author"]["login"].endswith("[bot]")}
+    ore, problemi = [], []
+    commenti = [x for x in (pr.get("comments") or {}).get("nodes", []) if x and (x.get("author") or {}).get("login") in revisori]
+    con_commento = {x["author"]["login"] for x in commenti if len(durate(x.get("body"))) == 1}
+    for r in revisioni:
+        chi = r["author"]["login"]
+        if chi not in revisori:
+            continue
+        trovate = durate(r.get("body"))
+        esito = r.get("state") in ("APPROVED", "CHANGES_REQUESTED")
+        if len(trovate) == 1 and trovate[0] <= DURATA_MASSIMA:
+            ore.append((chi, trovate[0]))
+        elif not trovate and not esito:
+            continue                                  # revisione Comment senza durata: non conta
+        elif chi in con_commento and esito:
+            continue                                  # durata scritta poi in un commento
+        elif not trovate:
+            problemi.append(f"la revisione di @{chi} non ha la durata della verifica ({r.get('url')})")
+        elif len(trovate) > 1:
+            elenco = "; ".join(f"{d:g} h".replace(".", ",") for d in trovate)
+            problemi.append(f"la revisione di @{chi} ha più durate ({elenco}): scriverne una sola "
+                            f"in un commento ({r.get('url')})")
+        else:
+            problemi.append(f"la revisione di @{chi} ha una durata non plausibile, oltre {DURATA_MASSIMA} ore "
+                            f"({trovate[0]:g} h; {r.get('url')})")
+    for x in commenti:
+        trovate = durate(x.get("body"))
+        if len(trovate) == 1 and trovate[0] <= DURATA_MASSIMA:
+            ore.append((x["author"]["login"], trovate[0]))
+        elif trovate:
+            problemi.append(f"il commento di @{x['author']['login']} ha più durate o una durata non plausibile "
+                            f"({x.get('url')})")
+    return ore, problemi
+
+
+RE_ESITO = re.compile(r"\bverificat[oa]\b|^\s*D\d+\s*--", re.IGNORECASE | re.MULTILINE)
+
+
+def ore_dai_commenti(commenti: list[dict], assegnatari: list[str]) -> tuple[list[tuple[str, float]], list[str]]:
+    """Ore di verifica nei commenti con l'esito di una issue senza pull request (impostazioni
+    senza file): contano i commenti con l'esito, Verificato. o l'elenco dei difetti, di chi
+    non è assegnatario."""
+    esclusi = {a.lower() for a in assegnatari}
+    ore, problemi = [], []
+    for x in commenti:
+        chi = (x.get("author") or {}).get("login") or ""
+        if not chi or chi.lower() in esclusi or chi.endswith("[bot]") or not RE_ESITO.search(x.get("body") or ""):
+            continue
+        trovate = durate(x.get("body"))
+        if len(trovate) == 1 and trovate[0] <= DURATA_MASSIMA:
+            ore.append((chi, trovate[0]))
+        else:
+            problemi.append(f"il commento con l'esito di @{chi} non ha una sola durata plausibile ({x.get('url')})")
+    return ore, problemi
 
 
 def nomi_opzioni(valore) -> list[str]:
@@ -222,6 +359,7 @@ def elementi() -> list[dict]:
             closer = (chiusura[0].get("closer") or {}) if chiusura else {}
             riferimenti = (issue.get("riferimenti") or {}).get("nodes", [])
             verificatori, pull_request, modo = verifica_della_chiusura(closer, riferimenti)
+            pr_verifica, dirette = pull_request_della_verifica(closer, riferimenti)
             repo = (issue.get("repository") or {}).get("nameWithOwner") or c.REPO
             tutti.append({
                 "repo": repo, "rif": riferimento(repo, issue["number"]),
@@ -236,6 +374,9 @@ def elementi() -> list[dict]:
                 "verificatori": verificatori,
                 "pull_request": pull_request,
                 "modo": modo,
+                "pr_verifica": pr_verifica,
+                "pr_dirette": dirette,
+                "commenti": [x for x in (issue.get("commenti") or {}).get("nodes", []) if x],
                 "effettive": campi.get("Ore effettive"),
                 "verifica": campi.get("Ore di verifica"),
             })
@@ -383,6 +524,11 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
     numero = sprint["numero"]
     tot = defaultdict(lambda: {"produttive": 0.0})
     problemi = []
+    del_sprint = [v for v in voci if v["milestone"] == f"Sprint {numero}"]
+    # Pull request che chiudono direttamente una issue dello sprint: le sue ore di verifica vanno a
+    # quella issue, non a un'altra che la cita soltanto; ogni pull request si conta una volta
+    dirette = {chiave_pr(pr) for v in del_sprint if v.get("pr_dirette") for pr in v.get("pr_verifica", [])}
+    contate: set[tuple[str, int]] = set()
     for v in voci:
         if v["milestone"] != f"Sprint {numero}":
             continue
@@ -424,7 +570,45 @@ def calcola(ruoli: dict, sprint: dict, voci: list[dict]) -> tuple[dict, list[str
             for nome in nomi:
                 ruolo = ruolo_forzato or ruolo_scelto or sprint["ruoli"][nome]
                 aggiungi(nome, ruolo, v["effettive"])
-        if v["verificatori_campo"]:              # verifica divisa in parti uguali tra i verificatori selezionati
+        # Ore di verifica scritte nelle revisioni (VI13-D16); i campi solo per le verifiche precedenti
+        ore_rev, problemi_rev = [], []
+        pr_contate, pr_saltate = [], []
+        for pr in v.get("pr_verifica", []):
+            chiave = chiave_pr(pr)
+            if chiave in contate or (not v.get("pr_dirette") and chiave in dirette):
+                pr_saltate.append(chiave)
+                continue
+            contate.add(chiave)
+            pr_contate.append(chiave)
+            ore, trovati = ore_dalle_revisioni(pr)
+            ore_rev += ore
+            problemi_rev += trovati
+        if not v.get("pr_verifica"):
+            ore_rev, problemi_rev = ore_dai_commenti(v.get("commenti", []), v["assegnatari"])
+        if v["senza_ore"]:
+            problemi_rev = []
+        problemi_rev = [f"{v['rif']} *{v['titolo']}*: {p}" for p in problemi_rev]
+        if pr_saltate and not pr_contate:
+            # le pull request della issue sono già contate con un'altra issue: nessuna ora da aggiungere
+            NOTE.append(f"{v['rif']}: ore di verifica già contate con la issue chiusa da "
+                        + ", ".join(riferimento(*k) for k in pr_saltate))
+        elif ore_rev:
+            if v["verifica"] is not None or v["verificatori_campo"]:
+                NOTE.append(f"{v['rif']}: campi Ore di verifica e Verificatori non contati, perché valgono le "
+                            "durate scritte nelle revisioni")
+            if not v.get("pr_dirette") and pr_contate:
+                NOTE.append(f"{v['rif']}: chiusa senza la sua pull request, ore di verifica lette in "
+                            + ", ".join(riferimento(*k) for k in pr_contate))
+            for utente, ore in ore_rev:
+                vn = c.nome_di(ruoli, utente)
+                if vn:
+                    aggiungi(vn, VERIFICA, ore)
+                else:
+                    problemi.append(f"{v['rif']}: {utente} ha scritto ore di verifica ma non è in automazioni/ruoli.toml")
+            problemi += problemi_rev
+        elif problemi_rev and v["verifica"] is None and not v["verificatori_campo"]:
+            problemi += problemi_rev               # revisioni con esito senza durata, e nessun campo
+        elif v["verificatori_campo"]:              # verifica divisa in parti uguali tra i verificatori selezionati
             validi = []
             for verificatore in v["verificatori_campo"]:
                 if verificatore not in sprint["ruoli"]:
