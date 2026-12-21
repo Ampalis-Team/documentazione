@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossario – versione web · $nome</title>
+<meta name="description" content="Glossario web di $nome: le voci del Glossario, versione $versione del $data">
+<link rel="icon" href="$logo">
+<style>
+  :root {
+    --sfondo: #f5f6f8;
+    --superficie: #ffffff;
+    --testo: #1b1f24;
+    --testo-tenue: #59636e;
+    --bordo: #d9dee4;
+    --accento: #0b4a7a;
+    --accento-tenue: #e9f1fb;
+    --accento-bordo: #b9d0ee;
+    --raggio: 10px;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --sfondo: #0f1216;
+      --superficie: #171b21;
+      --testo: #e6e9ed;
+      --testo-tenue: #9ba5b0;
+      --bordo: #2c333c;
+      --accento: #7db8e8;
+      --accento-tenue: #15233a;
+      --accento-bordo: #2a4670;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--sfondo);
+    color: var(--testo);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accento); }
+  a:focus-visible, input:focus-visible { outline: 3px solid var(--accento); outline-offset: 2px; border-radius: 4px; }
+  .salta { position: absolute; left: -9999px; }
+  .salta:focus { left: 16px; top: 16px; background: var(--superficie); padding: 8px 12px; z-index: 10; }
+  /* Banda a sette colori, dalle lettere del logo A-M-P-A-L-I-S */
+  .banda { height: 5px; background: linear-gradient(90deg,
+    #0079b6 0 14.29%, #14a814 14.29% 28.57%, #c618c8 28.57% 42.86%, #27bfc8 42.86% 57.14%,
+    #d2640f 57.14% 71.43%, #d7141a 71.43% 85.71%, #d6cf1a 85.71% 100%); }
+  .contenitore { max-width: 880px; margin: 0 auto; padding: 0 16px; }
+
+  .testata { background: var(--superficie); border-bottom: 1px solid var(--bordo); }
+  .testata .contenitore { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; padding-top: 22px; padding-bottom: 18px; }
+  .testata .titoli { flex: 1 1 380px; min-width: 0; }
+  .testata h1 { margin: 0; font-size: 1.9rem; line-height: 1.2; letter-spacing: -.01em; }
+  .testata h1 span { font-weight: 400; color: var(--testo-tenue); }
+  .testata p { margin: 4px 0 0; color: var(--testo-tenue); }
+  .pulsanti { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .pulsante {
+    display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--accento);
+    border-radius: 999px; font-weight: 600; text-decoration: none; white-space: nowrap; background: var(--superficie);
+  }
+  .pulsante:hover { background: var(--accento); color: var(--superficie); }
+
+  .barra { position: sticky; top: 0; z-index: 5; background: var(--superficie); border-bottom: 1px solid var(--bordo); }
+  .barra .contenitore { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding-top: 10px; padding-bottom: 10px; }
+  .barra input {
+    flex: 1 1 220px; font: inherit; padding: 7px 10px; border: 1px solid var(--bordo); border-radius: 8px;
+    background: var(--sfondo); color: var(--testo);
+  }
+  .barra nav { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .barra nav a { font-weight: 600; text-decoration: none; white-space: nowrap; }
+
+  main { padding-bottom: 48px; }
+  h2 { margin: 34px 0 8px; font-size: 1.45rem; border-bottom: 2px solid var(--testo); padding-bottom: 6px; scroll-margin-top: 70px; }
+  .lettere { margin: 8px 0 6px; font-weight: 700; }
+  .lettere a { text-decoration: none; margin-right: 10px; }
+  h3.lettera { margin: 22px 0 6px; color: var(--accento); font-size: 1.05rem; scroll-margin-top: 70px; }
+  .voce {
+    background: var(--superficie); border: 1px solid var(--bordo); border-radius: var(--raggio);
+    padding: 12px 16px; margin: 8px 0; scroll-margin-top: 70px;
+  }
+  .voce:target { border-color: var(--accento); background: var(--accento-tenue); box-shadow: 0 0 0 2px var(--accento-bordo); }
+  .voce h4 { margin: 0 0 4px; font-size: 1.05rem; color: var(--accento); }
+  .voce h4 .en { color: var(--testo-tenue); font-weight: 400; font-style: italic; }
+  .voce h4 .ancora { text-decoration: none; color: var(--testo-tenue); margin-left: 6px; font-weight: 400; opacity: .6; }
+  .voce p { margin: 0; }
+  .rimando { font-style: italic; }
+  .fonte { margin-top: 6px !important; font-size: .85rem; color: var(--testo-tenue); }
+  code { font-size: .92em; background: var(--sfondo); padding: 0 4px; border-radius: 4px; }
+  .nascosta { display: none; }
+  .nessuna { color: var(--testo-tenue); }
+
+  footer { border-top: 1px solid var(--bordo); color: var(--testo-tenue); font-size: .88rem; }
+  footer .contenitore { padding-top: 16px; padding-bottom: 24px; }
+
+  @media (max-width: 520px) {
+    .testata h1 { font-size: 1.5rem; }
+    .pulsanti { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<a class="salta" href="#voci">Vai alle voci</a>
+<div class="banda" aria-hidden="true"></div>
+<header class="testata">
+  <div class="contenitore">
+    <div class="titoli">
+      <h1>Glossario <span>– versione web</span></h1>
+      <p>$nome · $sottotitolo</p>
+      <p>Versione $versione del $data · $numero_voci voci. Stesse voci del Glossario in PDF, generate dal PDF stesso: fa fede il PDF.</p>
+    </div>
+    <nav class="pulsanti" aria-label="Collegamenti">
+      <a class="pulsante" href="index.html">← Vista web</a>
+      <a class="pulsante" href="$glossario_pdf" target="_blank" rel="noopener"
+         aria-label="Glossario in PDF, versione $versione (si apre in una nuova scheda)">Glossario in PDF ↗</a>
+    </nav>
+  </div>
+</header>
+<div class="barra">
+  <div class="contenitore">
+    <input id="cerca" type="search" placeholder="Cerca un termine…" aria-label="Cerca un termine">
+    <nav aria-label="Parti del Glossario">$menu</nav>
+  </div>
+</div>
+<main class="contenitore" id="voci">
+$voci
+<p class="nessuna nascosta" id="nessuna">Nessuna voce contiene il testo cercato.</p>
+</main>
+<footer>
+  <div class="contenitore">Glossario web generato dalla vista web dall'allegato $allegato del Glossario in PDF, versione $versione del $data.</div>
+</footer>
+<script>
+  // Ricerca: mostra solo le voci che contengono il testo, e i gruppi alfabetici che ne hanno
+  const campo = document.getElementById('cerca');
+  campo.addEventListener('input', () => {
+    const q = campo.value.trim().toLowerCase();
+    let trovate = 0;
+    document.querySelectorAll('.voce').forEach(v => {
+      const nascosta = q !== '' && !v.textContent.toLowerCase().includes(q);
+      v.classList.toggle('nascosta', nascosta);
+      if (!nascosta) trovate++;
+    });
+    document.querySelectorAll('h3.lettera').forEach(h => {
+      let n = h.nextElementSibling, visibile = false;
+      while (n && n.classList.contains('voce')) {
+        if (!n.classList.contains('nascosta')) visibile = true;
+        n = n.nextElementSibling;
+      }
+      h.classList.toggle('nascosta', !visibile);
+    });
+    document.getElementById('nessuna').classList.toggle('nascosta', trovate > 0);
+  });
+</script>
+</body>
+</html>
