@@ -26,11 +26,15 @@ ognuno con il proprio ruolo, e il riepilogo lo segnala senza errore.
 Ore di verifica (Norme di Progetto 1.9.0, VI13-D16): ogni verificatore scrive la durata di
 ogni sua revisione, Request changes o Approve, nel testo della revisione, in una forma
 comune con un'unità di tempo o la parola ore (0,5 h, 45 min, 1h30, mezz'ora, oppure la
-riga Ore di verifica: 0,5; virgola e punto valgono uguale). Il consuntivo legge le
+riga Ore di verifica: 0,5; virgola e punto valgono uguale). Dalle Norme di Progetto 1.10.0
+(VI14-D06) la forma richiesta è la riga finale Ore di verifica: X: se il testo ha questa riga
+conta solo lei, e le altre durate, per esempio max_age 1h, si ignorano; senza la riga, come
+nelle revisioni precedenti, vale la durata scritta nel testo. Il consuntivo legge le
 revisioni e i commenti dei verificatori nelle pull request unite che chiudono la issue
 (se la issue l'ha chiusa un commit, quella che lo contiene; se è chiusa a mano, quelle
-unite che la citano), oppure i commenti con l'esito nella issue stessa se non ha pull
-request, e somma le durate per verificatore: ogni pull request si conta una sola volta,
+unite che la citano), oppure i commenti con l'esito o con la riga Ore di verifica nella
+issue stessa se non ha pull request; le righe citate da un altro testo (>) non contano. Poi
+somma le durate per verificatore: ogni pull request si conta una sola volta,
 anche se cita più issue. Una revisione con esito senza durata, con più durate o con una
 durata oltre otto ore è un dato mancante, segnalato con il collegamento alla revisione,
 a meno che lo stesso verificatore abbia scritto la durata in un suo commento nella pull
@@ -66,11 +70,15 @@ necessarie per il consuntivo (AAAA-MM-GG)", con la data di apertura, si apre o s
 aggiorna, e si chiude da sola alla prima esecuzione completa.
 Il consuntivo non parte da solo: si avvia a mano a sprint concluso, quando tutte le issue
 dello sprint sono chiuse tranne l'aggiornamento del Piano di Progetto, che si chiude dopo.
+Finché quella issue non è chiusa con le sue Ore effettive il consuntivo è provvisorio, e il
+titolo del riepilogo lo dice; poi il Responsabile dello sprint riesegue la stessa esecuzione
+(Re-run all jobs), che conta anche quelle ore e diventa il consuntivo definitivo, con lo
+stesso link (VI14-D04). Il titolo dipende dallo stato della issue, non dalla data.
 Se nella milestone dello sprint restano altre issue aperte, in qualunque repository della
 Project Board, non calcola nulla, le elenca e termina con un errore (con PROVA=1 le elenca e calcola lo stesso).
-Variabili: PROJECT_TOKEN (dalla GitHub App), GITHUB_TOKEN, PROGETTO_NUMERO; SPRINT per scegliere
-lo sprint (predefinito: l'ultimo sprint finito, compreso quello che finisce oggi; il primo
-giorno di uno sprint è quindi lo sprint appena concluso).
+Variabili: PROJECT_TOKEN (dalla GitHub App), GITHUB_TOKEN, PROGETTO_NUMERO; SPRINT, obbligatoria, è
+il numero dello sprint: non si ricava dal giorno, perché una riesecuzione in un altro giorno
+usa gli stessi dati di avvio e deve calcolare lo stesso sprint.
 """
 from __future__ import annotations
 
@@ -160,7 +168,7 @@ def pull_request_della_verifica(closer: dict, riferimenti: list[dict]) -> tuple[
 # Durate della verifica scritte nel testo di revisioni e commenti, dalla forma più lunga
 _N = r"\d+(?:[.,]\d+)?"
 RE_DURATA = re.compile(
-    rf"\bore\s+di\s+verifica\s*[:=]?\s*(?P<campo>{_N})(?![\d.,])(?!\s*(?:h|hr|ore|ora|min)\b)"     # Ore di verifica: 0,5
+    rf"\bore\s+di\s+verifica\s*[:=]?\s*(?P<campo>{_N})(?![\d.,])(?!\s*(?:h(?![a-z])|hr|or[ae]\b|min))"   # Ore di verifica: 0,5
     rf"|(?P<oh>{_N})\s*(?:h|ore|ora)\s*(?:e\s*)?(?P<om>\d{{1,2}})\s*(?:min|minuti|m|')(?![a-z])"  # 1 ora e 30 min
     rf"|(?P<hh>\d+)\s*h\s*(?P<hm>\d{{2}})(?!\d)"                                         # 1h30
     rf"|(?P<ore>{_N})\s*(?:h|hr|hrs|ore|ora|hours?)(?![a-z])"                            # 0,5 h, 2 ore
@@ -170,13 +178,20 @@ RE_DURATA = re.compile(
 PAROLE_DURATA = {"mezz'ora": .5, "mezzora": .5, "mezza ora": .5, "un quarto d'ora": .25, "un quarto dora": .25,
                  "tre quarti d'ora": .75, "tre quarti dora": .75, "un'ora": 1.0, "unora": 1.0}
 DURATA_MASSIMA = 8          # ore: oltre, la durata non è plausibile
+# Riga "Ore di verifica: X" della struttura delle revisioni (VI14-D06), anche in un elenco o in grassetto
+RE_RIGA_ORE = re.compile(r"^[ \t-]*(ore[ \t]+di[ \t]+verifica[ \t]*(?:[:=]|(?=\d)).*)$", re.IGNORECASE | re.MULTILINE)
 
 
 def durate(testo: str | None) -> list[float]:
-    """Durate, in ore, scritte in un testo. Un numero senza unità non conta."""
+    """Durate, in ore, scritte in un testo. Se c'è la riga Ore di verifica conta solo quella,
+    anche quando il suo valore non si legge. Un numero senza unità, fuori da quella riga, non conta,
+    e nemmeno le righe citate da un altro testo (che cominciano con >)."""
     numero = lambda x: float(x.replace(",", "."))
+    testo = re.sub(r"^[ \t]*>.*$", "", (testo or "").replace("\u2019", "'"), flags=re.MULTILINE)
+    righe = RE_RIGA_ORE.findall(testo.replace("*", "").replace("_", "").replace("`", ""))
+    testi = [riga.rstrip(" \t\r.;,") for riga in righe] or [testo]
     trovate = []
-    for m in RE_DURATA.finditer((testo or "").replace("\u2019", "'")):
+    for m in [m for t in testi for m in RE_DURATA.finditer(t)]:
         g = m.groupdict()
         if g["campo"]:
             trovate.append(numero(g["campo"]))
@@ -238,18 +253,21 @@ def ore_dalle_revisioni(pr: dict) -> tuple[list[tuple[str, float]], list[str]]:
     return ore, problemi
 
 
-RE_ESITO = re.compile(r"\bverificat[oa]\b|^\s*D\d+\s*--", re.IGNORECASE | re.MULTILINE)
+# Esito in un commento: Verificato., le correzioni "- C1 - [luogo]: ..." (VI14-D06) o, prima, "D1 -- ..."
+RE_ESITO = re.compile(r"\bverificat[oa]\b|^[\s-]*C\d+\s*-|^\s*D\d+\s*--", re.IGNORECASE | re.MULTILINE)
 
 
 def ore_dai_commenti(commenti: list[dict], assegnatari: list[str]) -> tuple[list[tuple[str, float]], list[str]]:
     """Ore di verifica nei commenti con l'esito di una issue senza pull request (impostazioni
-    senza file): contano i commenti con l'esito, Verificato. o l'elenco dei difetti, di chi
-    non è assegnatario."""
+    senza file): contano i commenti di chi non è assegnatario con l'esito, Verificato. o
+    l'elenco delle correzioni, oppure con la riga Ore di verifica."""
     esclusi = {a.lower() for a in assegnatari}
     ore, problemi = [], []
     for x in commenti:
         chi = (x.get("author") or {}).get("login") or ""
-        if not chi or chi.lower() in esclusi or chi.endswith("[bot]") or not RE_ESITO.search(x.get("body") or ""):
+        corpo = x.get("body") or ""
+        if (not chi or chi.lower() in esclusi or chi.endswith("[bot]")
+                or not (RE_ESITO.search(corpo) or RE_RIGA_ORE.search(corpo))):
             continue
         trovate = durate(x.get("body"))
         if len(trovate) == 1 and trovate[0] <= DURATA_MASSIMA:
@@ -713,10 +731,22 @@ def avviso(titolo: str, introduzione: str, problemi: list[str], ruoli: dict, spr
             c.richiesta("PATCH", f"/repos/{c.REPO}/issues/{i['number']}", {"state": "closed"})
 
 
-def sprint_concluso(ruoli: dict, oggi: dt.date) -> dict | None:
-    """Ultimo sprint finito, compreso quello che finisce oggi."""
-    finiti = [s for s in ruoli["sprint"] if c.data(s["fine"]) <= oggi]
-    return max(finiti, key=lambda s: c.data(s["fine"]), default=None)
+def piano_da_concludere(sprint: dict, voci: list[dict]) -> str | None:
+    """Perché il consuntivo è ancora provvisorio (VI14-D04), o None se è definitivo: è definitivo
+    quando le issue dell'aggiornamento del Piano di Progetto nella milestone dello sprint sono
+    tutte chiuse con le loro Ore effettive."""
+    piani = [v for v in voci if v["milestone"] == f"Sprint {sprint['numero']}"
+             and v["titolo"].startswith(TITOLO_PIANO)
+             and not (v["stato"] == "CLOSED" and v["senza_ore"])]          # non le issue scartate
+    if not piani:
+        return "nella milestone dello sprint non c'è la issue dell'aggiornamento del Piano di Progetto"
+    aperte = [v["rif"] for v in piani if v["stato"] != "CLOSED"]
+    if aperte:
+        return f"la issue dell'aggiornamento del Piano di Progetto ({', '.join(aperte)}) è ancora aperta"
+    senza = [v["rif"] for v in piani if v["effettive"] is None]
+    if senza:
+        return f"la issue dell'aggiornamento del Piano di Progetto ({', '.join(senza)}) è chiusa senza Ore effettive"
+    return None
 
 
 def issue_aperte(sprint: dict, voci: list[dict]) -> list[tuple[str, str]]:
@@ -743,13 +773,13 @@ def principale() -> int:
                     "configurata (automazioni/README.md).")
         return 0
     ruoli = c.carica_ruoli()
-    if os.environ.get("SPRINT"):
-        sprint = c.sprint_numero(ruoli, int(os.environ["SPRINT"]))
-    else:
-        sprint = sprint_concluso(ruoli, c.oggi())
+    scelto = os.environ.get("SPRINT", "").strip()
+    sprint = c.sprint_numero(ruoli, int(scelto)) if scelto.isdecimal() else None
     if not sprint:
-        c.riepilogo("Nessuno sprint da consuntivare.")
-        return 0
+        c.riepilogo("Consuntivo non calcolato: il dato di avvio Numero dello sprint deve essere il numero di uno "
+                    f"sprint di automazioni/ruoli.toml, per esempio 4 (ricevuto: \"{scelto}\").")
+        c.errore(f"numero dello sprint non valido: \"{scelto}\"")
+        return 1
     voci = elementi()
     aperte = issue_aperte(sprint, voci)
     if aperte:
@@ -778,7 +808,14 @@ def principale() -> int:
                 "| Componente | Produttive | Riunioni | Verbali | Formazione | Altro | Totale |",
                 "|---|---|---|---|---|---|---|"]
     tabella += [f"| {n} | " + " | ".join(f"{x:g}" for x in o) + " |" for n, o in orologio.items()]
-    c.riepilogo(f"### Consuntivo dello Sprint {sprint['numero']} ({sprint['inizio']} - {sprint['fine']})\n\n"
+    perche = piano_da_concludere(sprint, voci)
+    titolo = "Consuntivo provvisorio" if perche else "Consuntivo"
+    spiegazione = (f"È provvisorio perché {perche}: le sue ore di stesura e di verifica non sono in queste tabelle. "
+                   "Quando la issue è chiusa con le sue Ore effettive, il Responsabile dello sprint riesegue questa "
+                   "stessa esecuzione con *Re-run all jobs*, che diventa il consuntivo definitivo con lo stesso "
+                   "link.\n\n") if perche else ""
+    c.riepilogo(f"### {titolo} dello Sprint {sprint['numero']} ({sprint['inizio']} - {sprint['fine']})\n\n"
+                + spiegazione
                 + "\n".join(tabella)
                 + "\n\n#### Riunioni e incontri, dai verbali\n\n| Verbale | Durata | Presenti |\n|---|---|---|\n"
                 + "\n".join(verbali)
