@@ -7,9 +7,11 @@ Scrive i risultati nel riepilogo; non blocca la pull request.
 Indice di Gulpease = 89 + (300 * frasi - 10 * lettere) / parole
 (Lucisano e Piemontese, 1988): sotto 80 il testo è difficile per chi ha la
 licenza elementare, sotto 60 per chi ha la licenza media, sotto 40 per chi ha
-un diploma superiore. Il testo di tabelle, indice e registro abbassa un po' il
-valore: per questo è una segnalazione, finché il Piano di Qualifica non fissa
-le soglie.
+un diploma superiore. Le righe degli indici non si contano: i puntini fino al
+numero di pagina sembrerebbero altrettante frasi e porterebbero il valore anche
+oltre 100. Restano nel conto tabelle e registro, che hanno poche frasi complete
+e spostano un po' il valore: per questo è una segnalazione, che il verificatore
+legge insieme alle soglie del Piano di Qualifica (misura MD01).
 Uso: leggibilita.py --base origin/main  (oppure i PDF come argomenti)
 """
 from __future__ import annotations
@@ -27,6 +29,8 @@ import comune as c
 
 RE_PAROLA = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿ']+")
 RE_FRASE = re.compile(r"[.!?]+(?:\s|$)")
+# Riga di un indice: titolo, almeno quattro puntini (". . . ." oppure "....") e numero di pagina
+RE_INDICE = re.compile(r"^.*(?:\. ?){4,}.*$", re.MULTILINE)
 
 
 def testo(pdf) -> str:
@@ -34,6 +38,8 @@ def testo(pdf) -> str:
 
 
 def gulpease(t: str) -> tuple[float, int]:
+    """Indice di Gulpease e parole contate, senza le righe degli indici."""
+    t = RE_INDICE.sub("", t)
     parole = RE_PAROLA.findall(t)
     if not parole:
         return 0.0, 0
