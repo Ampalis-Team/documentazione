@@ -6,8 +6,13 @@
 # le elenca e termina con un errore. Legge la Project Board (ore produttive), i verbali
 # (riunioni, solo per chi è tra i partecipanti) e il foglio delle ore pubblicato
 # come CSV (formazione e altro, variabile FOGLIO_ORE_CSV) e produce il
-# consuntivo dello sprint appena concluso (o di quello scelto), scaricabile
-# dagli artifact dell'esecuzione. Se mancano dei dati l'esecuzione fallisce e
+# consuntivo dello sprint scelto all'avvio, scaricabile dagli artifact
+# dell'esecuzione. La prima esecuzione è un consuntivo provvisorio: quando la
+# issue del Piano di Progetto è chiusa con le sue ore, il Responsabile dello
+# sprint riesegue la stessa esecuzione (Re-run all jobs), che usa gli stessi
+# dati di avvio e diventa il consuntivo definitivo con lo stesso link; per
+# questo il numero dello sprint è obbligatorio e non si ricava dal giorno.
+# Se mancano dei dati l'esecuzione fallisce e
 # si apre la issue di avviso "Riempire dati riguardanti ore produttive
 # mancanti, necessarie per il consuntivo (AAAA-MM-GG)".
 # Il token per la Project Board lo dà la GitHub App dell'organizzazione
@@ -22,8 +27,8 @@ on:
   workflow_dispatch:
     inputs:
       sprint:
-        description: "Numero dello sprint (vuoto: l'ultimo concluso)"
-        required: false
+        description: "Numero dello sprint, per esempio 4"
+        required: true
       prova:
         description: "Prova: calcola anche con issue aperte e non apre né chiude le issue di avviso"
         type: boolean
