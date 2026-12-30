@@ -70,14 +70,14 @@ numero = 5
 inizio = "2026-12-28"
 fine = "2027-01-10"
 ruoli = { "Leonardo Baldan" = "An", "Simone Buccolieri" = "Pr", "Alex Buoso" = "Ve", "Matteo Cetraro" = "Re", "Alessandro Cisco" = "Pg", "Ivan Valente" = "Ve", "Pietro Vigolo" = "Am" }
-previste = { "Leonardo Baldan" = { An = 7 }, "Simone Buccolieri" = { Pr = 13 }, "Alex Buoso" = { Ve = 5 }, "Matteo Cetraro" = { Re = 6 }, "Alessandro Cisco" = { Pg = 7 }, "Ivan Valente" = { Ve = 6 }, "Pietro Vigolo" = { Am = 8 } }
+previste = { "Leonardo Baldan" = { An = 7 }, "Simone Buccolieri" = { Pr = 13 }, "Alex Buoso" = { Ve = 5 }, "Matteo Cetraro" = { Re = 6 }, "Alessandro Cisco" = { Pg = 7 }, "Ivan Valente" = { Ve = 6 }, "Pietro Vigolo" = { Am = 8, Pr = 8 } }
 
 [[sprint]]
 numero = 6
 inizio = "2027-01-11"
 fine = "2027-01-24"
 ruoli = { "Leonardo Baldan" = "Ve", "Simone Buccolieri" = "Am", "Alex Buoso" = "Pg", "Matteo Cetraro" = "Ve", "Alessandro Cisco" = "Re", "Ivan Valente" = "Pg", "Pietro Vigolo" = "An" }
-previste = { "Leonardo Baldan" = { Ve = 6 }, "Simone Buccolieri" = { Am = 8 }, "Alex Buoso" = { Pg = 14 }, "Matteo Cetraro" = { Ve = 6 }, "Alessandro Cisco" = { Re = 7 }, "Ivan Valente" = { Pg = 8 }, "Pietro Vigolo" = { An = 11 } }
+previste = { "Leonardo Baldan" = { Ve = 6 }, "Simone Buccolieri" = { Am = 8 }, "Alex Buoso" = { Pg = 14 }, "Matteo Cetraro" = { Ve = 6 }, "Alessandro Cisco" = { Re = 7 }, "Ivan Valente" = { Pg = 8 }, "Pietro Vigolo" = { An = 11, Pr = 2.75 } }
 
 [[sprint]]
 numero = 7
