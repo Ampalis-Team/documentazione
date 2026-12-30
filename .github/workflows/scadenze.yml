@@ -16,7 +16,7 @@ name: Scadenze
 
 on:
   schedule:
-    - cron: "3 7 * * *"
+    - cron: "4 7 * * *"
       timezone: "Europe/Rome"
     - cron: "33 15 * * *"
       timezone: "Europe/Rome"

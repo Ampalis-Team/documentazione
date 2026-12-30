@@ -22,7 +22,7 @@ name: Issue ricorrenti
 
 on:
   schedule:
-    - cron: "3 20 * * 0"
+    - cron: "4 20 * * 0"
       timezone: "Europe/Rome"
     - cron: "3 18 * * 1"
       timezone: "Europe/Rome"
